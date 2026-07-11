@@ -5,6 +5,17 @@
 3. 配置后端环境变量：`DB_PORT`、`DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`（及可选 `DB_HOST`）、`UIGPT_JWT_SECRET`、对话密钥（如 `DASHSCOPE_API_KEY`；访客未登录对话可单独配置 `QIANWEN_API_KEY`，见 `application.yml` 的 `uigpt.guest-chat`）等；`backend/config/uigpt-local.yml` 勿写入数据库密码（见根目录 `README.md`）。
 4. 启动 `backend` 与 `frontend`；开发时前端通过 Vite 将 `/api` 代理到 `http://localhost:8088`。
 
+## 本地后端启动（系统默认 Java 25）
+
+`backend/start-dev.sh` 会仅在自身及 Maven 子进程内使用 JDK 17，不会修改终端、系统或其它项目的 Java 版本。Ubuntu 首次使用时安装：
+
+```bash
+sudo apt install -y openjdk-17-jdk
+cd backend && ./start-dev.sh
+```
+
+默认 JDK 路径为 `/usr/lib/jvm/java-17-openjdk-amd64`。非标准安装路径可在启动前临时指定 `UIGPT_JDK17_HOME=/你的/jdk17路径 ./start-dev.sh`。
+
 生产构建：`cd frontend && npm run build`，部署 `frontend/dist` 并反向代理 `/api` 到后端。
 
 ## MySQL 与数据库连接（运维排查）
@@ -15,3 +26,12 @@
 2. 环境变量 **`DB_URL`**（或 **`DB_HOST`、`DB_PORT`、`DB_NAME`**）及 **`DB_USERNAME`、`DB_PASSWORD`** 与实例一致；密码为空时勿遗漏配置项。
 3. 已执行 **`docs/schema-mysql.sql`** 创建库表（含 **`chat_conversations`、`chat_messages`** 等）。若是**已有库升级**，请再执行 **`docs/migrate-incremental-columns.sql`**（可重复执行），否则会缺列（例如 **`studio_channel`**）导致会话列表 500。
 4. **Docker** 内后端访问宿主机 MySQL 时，主机名常用 **`host.docker.internal`**（Linux 需额外配置）；在 **`server.env`**（或等价挂载配置）中写入正确账号密码并重启容器。
+
+## 变更记录
+
+### 2026-07-12 - 本地后端固定使用 JDK 17
+
+- 变更摘要：`backend/start-dev.sh` 仅在自身进程内选择 JDK 17，避免 Java 25 下 Lombok 编译失败。
+- 影响文件：`backend/start-dev.sh`、`backend/test-start-dev.sh`、`docs/setup.md`
+- 影响：本地后端启动不再依赖系统默认 Java 版本；可用 `UIGPT_JDK17_HOME` 覆盖标准 Ubuntu 路径。
+- 验证：`cd backend && ./test-start-dev.sh && bash -n start-dev.sh` 通过。
