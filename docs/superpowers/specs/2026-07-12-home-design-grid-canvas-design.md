@@ -1,6 +1,6 @@
 # 全屋设计：格子涂色画布与楼层删除
 
-**状态：待实施**  
+**状态：已实施**  
 **日期：2026-07-12**  
 **关联：** 在既有 AI 全屋设计能力上优化户型编辑交互（替换「画墙线」为主路径）
 
@@ -114,6 +114,13 @@
 - `npm run build` 与相关后端测试通过。
 
 ## 文档变更记录
+
+### 2026-07-12 - 规格已实施
+
+- 变更摘要：格子涂色画布、框选删除、楼层删除 UI 与项目列表导航已全部落地，状态改为已实施。
+- 影响文件：`docs/superpowers/specs/2026-07-12-home-design-grid-canvas-design.md`
+- 影响范围：仅设计文档。
+- 验证：`cd backend && mvn -Dtest=HomeDesignProjectServiceTest test` 与 `cd frontend && npm run build` 通过。
 
 ### 2026-07-12 - 补充项目列表导航
 

@@ -6,6 +6,7 @@ import {
   cancelHomeGeneration,
   createHomeRoom,
   createHomeProject,
+  deleteHomeFloor,
   downloadHomeProjectZipUrl,
   getHomeGenerationJob,
   getHomeProject,
@@ -470,6 +471,27 @@ async function onAddFloor() {
   }
 }
 
+async function onDeleteFloor(floor) {
+  if (!project.value || floors.value.length <= 1) return
+  const label = floor.name || `F${floor.sortOrder}`
+  if (!window.confirm(`确定删除楼层「${label}」？该层全部房间与户型数据将一并删除。`)) return
+  const wasActive = activeFloorId.value === floor.id
+  try {
+    const { data } = await deleteHomeFloor(project.value.id, floor.id)
+    project.value = data
+    if (wasActive) {
+      const next = [...(data.floors || [])].sort((a, b) => a.sortOrder - b.sortOrder)[0]
+      activeFloorId.value = next?.id ?? null
+    }
+    activeRoomId.value = null
+    cellSelection.value = null
+    dirtyRoomIds.value.clear()
+    showToast('楼层已删除')
+  } catch (e) {
+    error.value = getAxiosErrorMessage(e, '删除楼层失败')
+  }
+}
+
 async function onCreateRoom() {
   if (!project.value || !activeFloor.value) return
   const existingIds = new Set(floorRooms.value.map((r) => r.id))
@@ -594,16 +616,25 @@ onUnmounted(() => {
             </button>
           </div>
           <div class="hd-floors">
-            <button
-              v-for="f in floors"
-              :key="f.id"
-              type="button"
-              class="hd-tool"
-              :class="{ active: activeFloorId === f.id }"
-              @click="activeFloorId = f.id"
-            >
-              {{ f.name || `F${f.sortOrder}` }}
-            </button>
+            <div v-for="f in floors" :key="f.id" class="hd-floor-tab">
+              <button
+                type="button"
+                class="hd-tool"
+                :class="{ active: activeFloorId === f.id }"
+                @click="activeFloorId = f.id"
+              >
+                {{ f.name || `F${f.sortOrder}` }}
+              </button>
+              <button
+                type="button"
+                class="hd-floor-del"
+                :disabled="floors.length <= 1"
+                :title="floors.length <= 1 ? '至少保留一层' : '删除楼层'"
+                @click.stop="onDeleteFloor(f)"
+              >
+                ×
+              </button>
+            </div>
             <button type="button" class="hd-tool" @click="onAddFloor">+ 楼层</button>
           </div>
           <p class="hd-hint">滚轮缩放 · 空格/中键平移 · 框选后 Delete 或右键删除</p>
@@ -771,6 +802,38 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.hd-floor-tab {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.hd-floor-del {
+  margin-left: -1px;
+  border-radius: 0 8px 8px 0;
+  border: 1px solid var(--hd-border);
+  border-left: none;
+  background: #1a1c24;
+  color: #8b93a7;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 7px;
+  cursor: pointer;
+}
+
+.hd-floor-tab .hd-tool {
+  border-radius: 8px 0 0 8px;
+}
+
+.hd-floor-del:hover:not(:disabled) {
+  color: #ffb4b8;
+  background: color-mix(in srgb, #f07178 14%, #1a1c24);
+}
+
+.hd-floor-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .hd-tool {

@@ -51,6 +51,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋设计楼层删除 UI
+
+- 变更摘要：楼层条每项增加「×」删除按钮（仅剩一层时禁用），二次确认后调用 `deleteHomeFloor`；删除当前层时自动切到剩余层中 `sortOrder` 最小者；格子涂色画布规格标记为已实施。
+- 影响文件：`frontend/src/api/homeDesign.js`、`frontend/src/views/HomeDesignView.vue`、`docs/superpowers/specs/2026-07-12-home-design-grid-canvas-design.md`、`docs/setup.md`
+- 影响：误加楼层可在工作台删除（非最后一层）；删除后房间与格子数据从服务端移除。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignProjectServiceTest test` → 5 tests passed；`cd frontend && npm run build` 通过。
+
 ### 2026-07-12 - 全屋设计格子涂色画布
 
 - 变更摘要：户型编辑由画墙改为格子涂色；工具栏提供涂房间/橡皮擦/选择/平移；选中房间后在格子上着色，保存后自动同步房间 polygon；选择工具支持框选、Delete 与右键删除格子/家具。

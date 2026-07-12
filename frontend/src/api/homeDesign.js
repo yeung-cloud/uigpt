@@ -19,6 +19,11 @@ export const patchHomeFloor = (projectId, floorId, body) =>
     body,
   )
 
+export const deleteHomeFloor = (projectId, floorId) =>
+  http.delete(
+    `/home-design/projects/${encodeURIComponent(projectId)}/floors/${encodeURIComponent(floorId)}`,
+  )
+
 export const createHomeRoom = (projectId, floorId, body) =>
   http.post(
     `/home-design/projects/${encodeURIComponent(projectId)}/floors/${encodeURIComponent(floorId)}/rooms`,
