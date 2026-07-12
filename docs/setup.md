@@ -33,7 +33,7 @@ cd backend && ./start-dev.sh
 
 - 变更摘要：新增文生图和图片编辑的固定四槽候选生成入口；单路上游失败保留空槽，供后续按成功图片计费、持久化和展示。
 - 影响文件：`backend/src/main/java/top/uigpt/imagestudio/orchestration/ImageStudioNanoBananaOrchestrator.java`、`backend/src/test/java/top/uigpt/imagestudio/orchestration/ImageStudioNanoBananaOrchestratorTest.java`、`docs/setup.md`
-- 影响：`text-to-image-pair` 与 `edit-pair` 已固定四图，并在 Prompt/模型调用前预扣四张积分；失败槽按张退款。前端尚未切换到这两个首轮接口。
+- 影响：`text-to-image-pair` 与 `edit-pair` 已固定四图，并在 Prompt/模型调用前预扣四张积分；失败槽按张退款。图片工作台首轮已展示四图候选，点击候选后将其设为后续编辑基图。
 - 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=ImageStudioNanoBananaOrchestratorTest test` 通过。
 
 ### 2026-07-12 - 本地后端固定使用 JDK 17

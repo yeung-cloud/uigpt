@@ -10,7 +10,7 @@ import { useAuthStore } from '../stores/auth'
 import ChatProfileDrawer from '../components/chat/ChatProfileDrawer.vue'
 import SiteMailBell from '../components/site-mail/SiteMailBell.vue'
 import FullscreenImagePreview from '../components/FullscreenImagePreview.vue'
-import { nanoBananaEdit, nanoBananaTextToImage, optimizeImageStudioPrompt } from '../api/imageStudio'
+import { nanoBananaEdit, nanoBananaEditPair, nanoBananaTextToImagePair, optimizeImageStudioPrompt } from '../api/imageStudio'
 import {
   createImageStudioSession,
   deleteImageStudioSession,
@@ -66,6 +66,7 @@ const progressMsg = ref('')
 const progressPct = ref(0)
 /** @type {import('vue').Ref<string|null>} */
 const resultUrl = ref(null)
+const initialCandidates = ref([])
 const genMeta = ref({ w: 1024, h: 1024, style: '', ago: '' })
 
 let genInterval = null
@@ -1192,6 +1193,18 @@ function mapStudioGenerateResponse(data) {
   }
 }
 
+function mapStudioPairResponse(data) {
+  const slots = [data?.first, data?.second, ...(Array.isArray(data?.extraSlots) ? data.extraSlots : [])]
+  return slots.map(mapStudioGenerateResponse).filter((row) => row.ok)
+}
+
+function selectInitialCandidate(row) {
+  resultUrl.value = row.url
+  serverImageId.value = row.serverImageId
+  resultFavorite.value = Boolean(row.favorite)
+  imageFromSession.value = Boolean(row.sessionImage)
+}
+
 function applyGenerationSuccess(aspectKey, partialHint) {
   progressPct.value = 100
   progressMsg.value = '完成'
@@ -1362,7 +1375,7 @@ async function runGeneration() {
       beginStudioChatTurn(p)
       const promptText = aug || p
       recordedPrompt = p.trim()
-      const { data: d } = await nanoBananaTextToImage(
+      const { data: d } = await nanoBananaTextToImagePair(
         {
           prompt: promptText,
           userDisplayPrompt: p.trim(),
@@ -1387,7 +1400,7 @@ async function runGeneration() {
       beginStudioChatTurn(userLine)
       const promptText = buildEditPrompt(aug || p || '按参考图完成编辑')
       recordedPrompt = userLine
-      const { data: d } = await nanoBananaEdit(
+      const { data: d } = await nanoBananaEditPair(
         {
           prompt: promptText,
           userDisplayPrompt: userLine,
@@ -1404,7 +1417,8 @@ async function runGeneration() {
 
     clearGenTicker()
 
-    const row = mapStudioGenerateResponse(data)
+    const candidates = Array.isArray(data?.first) ? [] : mapStudioPairResponse(data)
+    const row = candidates.length ? candidates[0] : mapStudioGenerateResponse(data)
     if (!row.ok) {
       const aidFail = pendingAssistantMsgId.value
       if (aidFail) {
@@ -1430,6 +1444,7 @@ async function runGeneration() {
               ...m,
               status: 'done',
               imageUrl: row.url,
+              candidates: candidates.length ? candidates : undefined,
               imageId: row.serverImageId != null ? Number(row.serverImageId) : null,
               sessionImage: Boolean(row.sessionImage),
               progressPct: 100,
@@ -1441,10 +1456,8 @@ async function runGeneration() {
     pendingAssistantMsgId.value = null
     mainThreadStickToBottom.value = true
 
-    resultUrl.value = row.url
-    serverImageId.value = row.serverImageId != null ? Number(row.serverImageId) : null
-    resultFavorite.value = Boolean(row.favorite)
-    imageFromSession.value = Boolean(row.sessionImage)
+    initialCandidates.value = candidates
+    selectInitialCandidate(row)
     appendStudioImageContext(TOOL_LABEL_ZH[activeTool.value] || activeTool.value, recordedPrompt)
     applyGenerationSuccess(aspectId.value, null)
     void nextTick(() => scrollMainThreadToBottom(true))
@@ -1891,7 +1904,24 @@ onUnmounted(() => {
                     </div>
                   </template>
                   <template v-else-if="m.status === 'done' && m.imageUrl">
+                    <div
+                      v-if="Array.isArray(m.candidates) && m.candidates.length > 1"
+                      style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"
+                    >
+                      <button
+                        v-for="candidate in m.candidates"
+                        :key="candidate.url"
+                        type="button"
+                        class="ig-ai-card-img-btn"
+                        :style="{ outline: resultUrl === candidate.url ? '2px solid #6d5dfc' : 'none' }"
+                        title="选为后续编辑基图"
+                        @click="selectInitialCandidate(candidate)"
+                      >
+                        <img :src="candidate.url" alt="候选生成结果" class="ig-ai-card-img" />
+                      </button>
+                    </div>
                     <button
+                      v-else
                       type="button"
                       class="ig-ai-card-img-btn"
                       :title="'查看大图'"
