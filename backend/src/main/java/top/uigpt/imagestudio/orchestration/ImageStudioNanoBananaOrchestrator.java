@@ -24,6 +24,8 @@ import static top.uigpt.config.AsyncConfig.IMAGE_STUDIO_GENERATION_EXECUTOR;
 @Service
 public class ImageStudioNanoBananaOrchestrator {
 
+    public static final int INITIAL_CANDIDATE_COUNT = 4;
+
     private final ImageMemoryService imageMemoryService;
     private final NanoBananaPromptPlanner promptPlanner;
     private final ImageToolExecutor imageToolExecutor;
@@ -104,6 +106,13 @@ public class ImageStudioNanoBananaOrchestrator {
             out.add(f.join());
         }
         return out;
+    }
+
+    /** 首轮作图固定返回四个槽位；单路失败保留空槽，由调用方按成功项结算。 */
+    public List<byte[]> generateFourTextCandidates(
+            String basePromptForApi, String aspectRatio, String imageSize) {
+        return parallelTextToImage(
+                basePromptForApi, aspectRatio, imageSize, INITIAL_CANDIDATE_COUNT);
     }
 
     public List<byte[]> parallelEdit(

@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 图片工作台固定四槽生成基础
+
+- 变更摘要：新增固定四槽候选生成入口；单路上游失败保留空槽，供后续按成功图片计费、持久化和展示。
+- 影响文件：`backend/src/main/java/top/uigpt/imagestudio/orchestration/ImageStudioNanoBananaOrchestrator.java`、`backend/src/test/java/top/uigpt/imagestudio/orchestration/ImageStudioNanoBananaOrchestratorTest.java`、`docs/setup.md`
+- 影响：尚未切换 Controller、积分或前端；现有图片接口行为保持不变。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=ImageStudioNanoBananaOrchestratorTest test` 通过。
+
 ### 2026-07-12 - 本地后端固定使用 JDK 17
 
 - 变更摘要：`backend/start-dev.sh` 仅在自身进程内选择 JDK 17，避免 Java 25 下 Lombok 编译失败。
