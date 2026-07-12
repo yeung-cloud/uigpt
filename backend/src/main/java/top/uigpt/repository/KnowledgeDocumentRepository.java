@@ -13,11 +13,21 @@ public interface KnowledgeDocumentRepository extends JpaRepository<KnowledgeDocu
 
     Optional<KnowledgeDocument> findByPointId(String pointId);
 
+    Optional<KnowledgeDocument> findByPointIdAndKnowledgeBaseId(String pointId, Long knowledgeBaseId);
+
     List<KnowledgeDocument> findAllByPointIdIn(Collection<String> pointIds);
+
+    List<KnowledgeDocument> findAllByKnowledgeBaseId(Long knowledgeBaseId);
+
+    List<KnowledgeDocument> findAllByKnowledgeBaseIdAndPointIdIn(
+            Long knowledgeBaseId, Collection<String> pointIds);
 
     void deleteByPointId(String pointId);
 
     boolean existsByPointId(String pointId);
 
     Page<KnowledgeDocument> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    Page<KnowledgeDocument> findAllByKnowledgeBaseIdOrderByCreatedAtDesc(
+            Long knowledgeBaseId, Pageable pageable);
 }

@@ -13,6 +13,7 @@ import top.uigpt.dto.RagDocumentBatchDeleteResponse;
 import top.uigpt.dto.RagDocumentDetailResponse;
 import top.uigpt.dto.RagDocumentListItemResponse;
 import top.uigpt.dto.RagDocumentPageResponse;
+import top.uigpt.entity.KnowledgeBase;
 import top.uigpt.entity.KnowledgeDocument;
 import top.uigpt.repository.KnowledgeDocumentRepository;
 
@@ -43,13 +44,20 @@ public class KnowledgeDocumentService {
     private final RagService ragService;
     private final KnowledgeDocumentTextExtractor knowledgeDocumentTextExtractor;
     private final KnowledgeSentenceOptimizerService knowledgeSentenceOptimizerService;
+    private final KnowledgeBaseService knowledgeBaseService;
 
     @Transactional(readOnly = true)
     public RagDocumentPageResponse list(int page, int size) {
+        KnowledgeBase pub = knowledgeBaseService.requirePublicBase();
+        return listByBaseId(pub.getId(), page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public RagDocumentPageResponse listByBaseId(long baseId, int page, int size) {
         int p = Math.max(0, page);
         int s = Math.min(100, Math.max(1, size));
         Page<KnowledgeDocument> pg =
-                repository.findAllByOrderByCreatedAtDesc(PageRequest.of(p, s));
+                repository.findAllByKnowledgeBaseIdOrderByCreatedAtDesc(baseId, PageRequest.of(p, s));
         List<RagDocumentListItemResponse> content =
                 pg.getContent().stream().map(this::toListItem).toList();
         return RagDocumentPageResponse.builder()
@@ -62,16 +70,48 @@ public class KnowledgeDocumentService {
     }
 
     @Transactional(readOnly = true)
+    public RagDocumentPageResponse listForUser(String username, long baseId, int page, int size) {
+        knowledgeBaseService.requireWritableBase(username, baseId);
+        return listByBaseId(baseId, page, size);
+    }
+
+    @Transactional(readOnly = true)
     public RagDocumentDetailResponse getByPointId(String pointId) {
         String pid = requirePointId(pointId);
         KnowledgeDocument doc =
                 repository
                         .findByPointId(pid)
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在"));
+        KnowledgeBase pub = knowledgeBaseService.requirePublicBase();
+        if (!pub.getId().equals(doc.getKnowledgeBaseId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在");
+        }
         return toDetail(doc);
     }
 
+    @Transactional(readOnly = true)
+    public RagDocumentDetailResponse getByPointIdInBase(String username, long baseId, String pointId) {
+        knowledgeBaseService.requireWritableBase(username, baseId);
+        String pid = requirePointId(pointId);
+        KnowledgeDocument doc =
+                repository
+                        .findByPointIdAndKnowledgeBaseId(pid, baseId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在"));
+        return toDetail(doc);
+    }
+
+    /** 管理员公共库写入。 */
     public String create(String title, String text) {
+        KnowledgeBase pub = knowledgeBaseService.ensurePublicBase();
+        return createInBase(pub.getId(), title, text);
+    }
+
+    public String createInWritableBase(String username, long baseId, String title, String text) {
+        knowledgeBaseService.requireWritableBase(username, baseId);
+        return createInBase(baseId, title, text);
+    }
+
+    public String createInBase(long baseId, String title, String text) {
         if (text == null || text.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "正文不能为空");
         }
@@ -83,6 +123,7 @@ public class KnowledgeDocumentService {
         }
         try {
             KnowledgeDocument d = new KnowledgeDocument();
+            d.setKnowledgeBaseId(baseId);
             d.setPointId(id);
             d.setTitle(blankToNull(title));
             d.setContent(text.strip());
@@ -103,7 +144,12 @@ public class KnowledgeDocumentService {
     @Transactional
     public void deleteByPointId(String pointId) {
         String pid = requirePointId(pointId);
-        if (!repository.existsByPointId(pid)) {
+        KnowledgeDocument doc =
+                repository
+                        .findByPointId(pid)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在"));
+        KnowledgeBase pub = knowledgeBaseService.requirePublicBase();
+        if (!pub.getId().equals(doc.getKnowledgeBaseId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在");
         }
         try {
@@ -114,6 +160,22 @@ public class KnowledgeDocumentService {
         repository.deleteByPointId(pid);
     }
 
+    @Transactional
+    public void deleteByPointIdInBase(String username, long baseId, String pointId) {
+        knowledgeBaseService.requireWritableBase(username, baseId);
+        String pid = requirePointId(pointId);
+        KnowledgeDocument doc =
+                repository
+                        .findByPointIdAndKnowledgeBaseId(pid, baseId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在"));
+        try {
+            ragService.deleteKnowledgePoints(List.of(pid));
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        repository.delete(doc);
+    }
+
     /**
      * 按 pointId 批量删除：仅删除库中存在的行；先删 Qdrant 再删 MySQL，与 {@link #deleteByPointId(String)} 一致。
      *
@@ -121,6 +183,18 @@ public class KnowledgeDocumentService {
      */
     @Transactional
     public RagDocumentBatchDeleteResponse deleteByPointIds(List<String> rawPointIds) {
+        KnowledgeBase pub = knowledgeBaseService.requirePublicBase();
+        return deleteByPointIdsInBase(pub.getId(), rawPointIds);
+    }
+
+    @Transactional
+    public RagDocumentBatchDeleteResponse deleteByPointIdsInBase(
+            String username, long baseId, List<String> rawPointIds) {
+        knowledgeBaseService.requireWritableBase(username, baseId);
+        return deleteByPointIdsInBase(baseId, rawPointIds);
+    }
+
+    private RagDocumentBatchDeleteResponse deleteByPointIdsInBase(long baseId, List<String> rawPointIds) {
         if (rawPointIds == null || rawPointIds.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "未选择任何条目");
         }
@@ -139,7 +213,8 @@ public class KnowledgeDocumentService {
                     HttpStatus.BAD_REQUEST, "一次最多删除 " + BATCH_DELETE_MAX + " 条");
         }
         List<String> requested = new ArrayList<>(unique);
-        List<KnowledgeDocument> found = repository.findAllByPointIdIn(requested);
+        List<KnowledgeDocument> found =
+                repository.findAllByKnowledgeBaseIdAndPointIdIn(baseId, requested);
         Set<String> foundIds =
                 found.stream().map(KnowledgeDocument::getPointId).collect(Collectors.toSet());
         List<String> notFound =

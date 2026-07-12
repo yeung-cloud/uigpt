@@ -153,17 +153,39 @@ CREATE TABLE IF NOT EXISTS prompt_templates (
   COMMENT='全局提示词';
 
 -- -----------------------------------------------------------------------------
--- 知识库文档元数据（与 Qdrant 向量 point_id 一致；RagAdmin / RagService）
+-- 知识库（公共 + 用户私有）与文档元数据（与 Qdrant 向量 point_id 一致）
 -- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS knowledge_bases (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL COMMENT '私有库所有者；公共库为空',
+  name VARCHAR(128) NOT NULL,
+  description VARCHAR(1000) DEFAULT NULL,
+  is_public TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1=公共库 0=私有库',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_kb_user_name (user_id, name),
+  KEY idx_kb_public (is_public),
+  CONSTRAINT fk_kb_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS knowledge_documents (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  knowledge_base_id BIGINT NOT NULL,
   point_id VARCHAR(36) NOT NULL COMMENT '与 Qdrant 点 id 一致',
   title VARCHAR(512) DEFAULT NULL,
   content MEDIUMTEXT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uk_knowledge_point_id (point_id),
-  KEY idx_knowledge_created (created_at)
+  KEY idx_knowledge_created (created_at),
+  KEY idx_knowledge_base_created (knowledge_base_id, created_at),
+  CONSTRAINT fk_knowledge_docs_base FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 新库默认公共知识库（已有库由 migrate-incremental-columns.sql 幂等补齐）
+INSERT INTO knowledge_bases (user_id, name, description, is_public)
+SELECT NULL, '公共知识库', '系统公共知识库', 1
+FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_bases WHERE is_public = 1 LIMIT 1);
 
 -- -----------------------------------------------------------------------------
 -- 图片工作台「图片会话」（与 chat_conversations 隔离；ddl-auto=none 时依赖本脚本）

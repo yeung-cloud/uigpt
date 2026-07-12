@@ -22,6 +22,9 @@ public class KnowledgeDocument {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "knowledge_base_id", nullable = false)
+    private Long knowledgeBaseId;
+
     @Column(name = "point_id", nullable = false, length = 36, unique = true)
     private String pointId;
 

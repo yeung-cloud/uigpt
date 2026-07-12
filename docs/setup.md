@@ -24,10 +24,17 @@ cd backend && ./start-dev.sh
 
 1. **MySQL 已启动**，与后端**网络互通**（防火墙 / 安全组放行数据库端口）。
 2. 环境变量 **`DB_URL`**（或 **`DB_HOST`、`DB_PORT`、`DB_NAME`**）及 **`DB_USERNAME`、`DB_PASSWORD`** 与实例一致；密码为空时勿遗漏配置项。
-3. 已执行 **`docs/schema-mysql.sql`** 创建库表（含 **`chat_conversations`、`chat_messages`** 等）。若是**已有库升级**，请再执行 **`docs/migrate-incremental-columns.sql`**（可重复执行），否则会缺列（例如 **`studio_channel`**）导致会话列表 500。
+3. 已执行 **`docs/schema-mysql.sql`** 创建库表（含 **`chat_conversations`、`chat_messages`、`knowledge_bases`** 等）。若是**已有库升级**，请再执行 **`docs/migrate-incremental-columns.sql`**（可重复执行），否则会缺列（例如 **`studio_channel`**、**`knowledge_documents.knowledge_base_id`**）导致会话列表或知识库 500。
 4. **Docker** 内后端访问宿主机 MySQL 时，主机名常用 **`host.docker.internal`**（Linux 需额外配置）；在 **`server.env`**（或等价挂载配置）中写入正确账号密码并重启容器。
 
 ## 变更记录
+
+### 2026-07-12 - 公共与私有知识库一级实体
+
+- 变更摘要：新增 `knowledge_bases` 表与 `KnowledgeBaseService` 权限边界；文档归属 `knowledge_base_id`；迁移将旧文档挂到公共库。普通用户只能访问自己的私有库，公共库仍由超级管理员管理。
+- 影响文件：`backend/src/main/java/top/uigpt/entity/KnowledgeBase.java`、`KnowledgeDocument.java`、`KnowledgeBaseService.java`、`KnowledgeDocumentService.java`、`KnowledgeBaseRepository.java`、`KnowledgeDocumentRepository.java`、`KnowledgeBaseCreateRequest.java`、`KnowledgeBaseSummary.java`、`backend/src/test/java/top/uigpt/service/KnowledgeBaseServiceTest.java`、`docs/schema-mysql.sql`、`docs/migrate-incremental-columns.sql`、`docs/setup.md`
+- 影响：已有 `/api/admin/rag` 文档读写默认落在公共库；删除私有库前会先删 Qdrant points 再删 MySQL。客户端仍不接收自定义 Qdrant collection 名。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=KnowledgeBaseServiceTest test` 通过。
 
 ### 2026-07-12 - 图片工作台固定四槽生成基础
 

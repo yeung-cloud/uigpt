@@ -31,6 +31,13 @@
 --     · conversation_id    可 NULL（删会话后收藏图解绑会话，MinIO 对象保留）
 --     · is_favorite        TINYINT NOT NULL DEFAULT 0  （图片收藏）
 --
+--   表 knowledge_bases（新增）
+--     · 公共/私有知识库一级实体；迁移会插入 is_public=1 的「公共知识库」
+--
+--   表 knowledge_documents
+--     · knowledge_base_id  BIGINT NOT NULL  （归属知识库；旧文档归属公共库）
+--     · idx_knowledge_base_created (knowledge_base_id, created_at)
+--
 -- 若只想立刻修复 pinned_at，也可在选对库后单独执行（session_memory 已存在时用 AFTER session_memory；
 -- 若没有 session_memory，可改为 AFTER title）：
 --   ALTER TABLE chat_conversations ADD COLUMN pinned_at DATETIME NULL COMMENT '置顶时间' AFTER title;
@@ -359,6 +366,94 @@ SET @sql := (
     (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'chat_conversation_images' AND INDEX_NAME = 'idx_conv_img_user_created') = 0,
     'ALTER TABLE chat_conversation_images ADD KEY idx_conv_img_user_created (user_id, created_at)',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+-- -----------------------------------------------------------------------------
+-- 知识库一级实体 knowledge_bases + knowledge_documents.knowledge_base_id
+-- -----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS knowledge_bases (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL COMMENT '私有库所有者；公共库为空',
+  name VARCHAR(128) NOT NULL,
+  description VARCHAR(1000) DEFAULT NULL,
+  is_public TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1=公共库 0=私有库',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_kb_user_name (user_id, name),
+  KEY idx_kb_public (is_public)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'knowledge_bases' AND CONSTRAINT_NAME = 'fk_kb_user') = 0,
+    'ALTER TABLE knowledge_bases ADD CONSTRAINT fk_kb_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+INSERT INTO knowledge_bases (user_id, name, description, is_public)
+SELECT NULL, '公共知识库', '系统公共知识库', 1
+FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_bases WHERE is_public = 1 LIMIT 1);
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'knowledge_documents' AND COLUMN_NAME = 'knowledge_base_id') = 0,
+    'ALTER TABLE knowledge_documents ADD COLUMN knowledge_base_id BIGINT NULL COMMENT ''所属知识库'' AFTER id',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+UPDATE knowledge_documents d
+SET d.knowledge_base_id = (
+  SELECT b.id FROM knowledge_bases b WHERE b.is_public = 1 ORDER BY b.id ASC LIMIT 1
+)
+WHERE d.knowledge_base_id IS NULL;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'knowledge_documents'
+       AND COLUMN_NAME = 'knowledge_base_id' AND IS_NULLABLE = 'YES') > 0,
+    'ALTER TABLE knowledge_documents MODIFY COLUMN knowledge_base_id BIGINT NOT NULL COMMENT ''所属知识库''',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'knowledge_documents' AND INDEX_NAME = 'idx_knowledge_base_created') = 0,
+    'ALTER TABLE knowledge_documents ADD KEY idx_knowledge_base_created (knowledge_base_id, created_at)',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'knowledge_documents' AND CONSTRAINT_NAME = 'fk_knowledge_docs_base') = 0,
+    'ALTER TABLE knowledge_documents ADD CONSTRAINT fk_knowledge_docs_base FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases (id) ON DELETE CASCADE',
     'SELECT 1'
   )
 );
