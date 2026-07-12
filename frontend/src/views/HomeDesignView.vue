@@ -348,7 +348,14 @@ async function onSubmitGeneration() {
   if (!project.value) return
   error.value = ''
   try {
-    const roomIds = floorRooms.value.map((r) => r.id)
+    const paintedRoomIds = new Set(
+      layoutLocal.value.cells.map((cell) => Number(cell.roomId)).filter(Number.isFinite),
+    )
+    const roomIds = floorRooms.value.filter((room) => paintedRoomIds.has(room.id)).map((room) => room.id)
+    if (roomIds.length === 0) {
+      error.value = '请先在画布上涂出至少一个房间轮廓再生成'
+      return
+    }
     const { data } = await submitHomeGeneration(project.value.id, {
       roomIds,
       includeBirdsEye: true,

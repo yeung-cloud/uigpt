@@ -1014,29 +1014,7 @@ public class ApiYiImageService {
                 url,
                 truncate(logCopy.toString(), 20_000));
 
-        try {
-            String raw =
-                    apiYiRestClient
-                            .post()
-                            .uri(url)
-                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .body(root.toString())
-                            .retrieve()
-                            .body(String.class);
-            return bytesFromGeminiGenerateContentResponse(raw);
-        } catch (RestClientResponseException e) {
-            log.warn(
-                    "APIYi Nano Banana 文生图失败 status={} body={}",
-                    e.getStatusCode(),
-                    truncate(e.getResponseBodyAsString()));
-            throw new ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
-        } catch (RestClientException e) {
-            log.warn("APIYi Nano Banana 文生图网络或读超时: {}", e.toString());
-            throw new ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
-        }
+        return executeNanoBananaRequest(url, root, "文生图");
     }
 
     /**
@@ -1084,29 +1062,74 @@ public class ApiYiImageService {
                 url,
                 truncate(logCopy.toString(), 20_000));
 
+        return executeNanoBananaRequest(url, root, "图片编辑");
+    }
+
+    /** APIYi 网关若不支持 responseFormat，去掉可选尺寸/比例后仅重试一次。 */
+    private byte[] executeNanoBananaRequest(String url, ObjectNode root, String action) {
         try {
-            String raw =
-                    apiYiRestClient
-                            .post()
-                            .uri(url)
-                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .body(root.toString())
-                            .retrieve()
-                            .body(String.class);
-            return bytesFromGeminiGenerateContentResponse(raw);
-        } catch (RestClientResponseException e) {
-            log.warn(
-                    "APIYi Nano Banana 图片编辑失败 status={} body={}",
-                    e.getStatusCode(),
-                    truncate(e.getResponseBodyAsString()));
-            throw new ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+            return bytesFromGeminiGenerateContentResponse(postNanoBananaRequest(url, root));
+        } catch (RestClientResponseException first) {
+            if (isUnsupportedNanoBananaImageFormat(first.getResponseBodyAsString())) {
+                ObjectNode fallback = root.deepCopy();
+                JsonNode generationConfig = fallback.path("generationConfig");
+                if (generationConfig.isObject()) {
+                    ((ObjectNode) generationConfig).remove("responseFormat");
+                }
+                log.warn(
+                        "APIYi Nano Banana {}不支持尺寸/比例参数，使用模型默认格式重试一次: {}",
+                        action,
+                        truncate(first.getResponseBodyAsString()));
+                try {
+                    return bytesFromGeminiGenerateContentResponse(postNanoBananaRequest(url, fallback));
+                } catch (RestClientResponseException retry) {
+                    throw nanoBananaHttpFailure(action, retry);
+                } catch (RestClientException retry) {
+                    throw nanoBananaNetworkFailure(action, retry);
+                }
+            }
+            throw nanoBananaHttpFailure(action, first);
         } catch (RestClientException e) {
-            log.warn("APIYi Nano Banana 图片编辑网络或读超时: {}", e.toString());
-            throw new ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+            throw nanoBananaNetworkFailure(action, e);
         }
+    }
+
+    private String postNanoBananaRequest(String url, ObjectNode body) {
+        return apiYiRestClient
+                .post()
+                .uri(url)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body.toString())
+                .retrieve()
+                .body(String.class);
+    }
+
+    static boolean isUnsupportedNanoBananaImageFormat(String responseBody) {
+        String body = responseBody == null ? "" : responseBody;
+        return body.contains("generation_config.response_format.image")
+                && body.contains("Invalid value");
+    }
+
+    private ResponseStatusException nanoBananaHttpFailure(String action, RestClientResponseException e) {
+        log.warn(
+                "APIYi Nano Banana {}失败 status={} body={}",
+                action,
+                e.getStatusCode(),
+                truncate(e.getResponseBodyAsString()));
+        if (e.getStatusCode().is4xxClientError()) {
+            return new ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "APIYi 拒绝图片生成参数（HTTP " + e.getStatusCode().value() + "）");
+        }
+        return new ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+    }
+
+    private ResponseStatusException nanoBananaNetworkFailure(String action, RestClientException e) {
+        log.warn("APIYi Nano Banana {}网络或读超时: {}", action, e.toString());
+        return new ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_GATEWAY, "APIYi 图片请求网络或读超时，请稍后再试");
     }
 
     private static String normalizeNanoBananaMime(String mimeType) {

@@ -188,7 +188,8 @@ public class HomeDesignGenerationRunner {
                     ragService.retrieveKnowledgeBlockForUser(
                             username, detail.usePublicKnowledge(), sb.toString());
             if (knowledge != null && !knowledge.isBlank()) {
-                sb.append('\n').append(knowledge);
+                sb.append("\nREFERENCE MATERIALS ONLY: use these only for optional materials, colors and furnishings. They must not add rooms or override the gridBlueprint, roomCount, room config or specialRequirements.\n")
+                        .append(knowledge);
             }
         }
         return sb.toString();

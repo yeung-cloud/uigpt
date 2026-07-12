@@ -51,6 +51,14 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-13 - 修复全屋出图参数误报与强化户型提示词
+
+- 变更摘要：APIYi 返回的图片尺寸/比例 400 参数错误不再统一伪装为 502 网络异常；当网关明确不支持 `responseFormat.image` 时，Nano Banana 自动去掉可选尺寸/比例并仅重试一次，仍失败则保留真实的 4xx 原因。文生图读超时默认保持 240 秒。
+- 户型约束：效果图提示词移除与格子蓝图重复的 `layout.cells` 大 JSON，只将实际涂色的房间、紧凑格子蓝图、门窗等结构发送给模型；未涂房间及其要求不会进入提示词。每个已涂房间的 `config` 和非空 `specialRequirements` 均声明为必须执行，知识库仅可作为材料/色彩参考，不能覆盖结构。
+- 前端校验：全屋生成只提交当前画布上实际涂出的房间；没有已涂房间时不提交任务。
+- 影响文件：`backend/src/main/java/top/uigpt/service/{ApiYiImageService,HomeDesignPromptBuilder,HomeDesignGenerationRunner}.java`、`backend/src/test/java/top/uigpt/service/{ApiYiImageServiceTest,HomeDesignPromptBuilderTest}.java`、`frontend/src/views/HomeDesignView.vue`、`docs/setup.md`。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignPromptBuilderTest,ApiYiImageServiceTest test` → 4 tests passed；`mvn test` → 29 tests passed；`cd frontend && npm run build` 通过。
+
 ### 2026-07-13 - 全屋鸟瞰结构、任务恢复与画布操作优化
 
 - 变更摘要：鸟瞰/房间效果图提示词新增逐行格子蓝图，明确未涂格不可补成房间、格子边界即墙体（门位除外）；新增运行中任务恢复接口，页面刷新后继续显示每张图进度；画布工具增加「涂大门」，画布固定高度并由整页滚动承载生成结果。

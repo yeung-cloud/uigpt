@@ -88,7 +88,8 @@ class HomeDesignPromptBuilderTest {
                         new HomeDesignProjectDetail.HomeDesignFloorDto(22L, 1, "2F", null, secondFloorLayout, "")),
                 List.of(
                         new HomeDesignProjectDetail.HomeDesignRoomDto(101L, 11L, "客厅", "living", objectMapper.createObjectNode(), objectMapper.createObjectNode(), "", null, ""),
-                        new HomeDesignProjectDetail.HomeDesignRoomDto(202L, 22L, "主卧", "bedroom", objectMapper.createObjectNode(), objectMapper.createObjectNode(), "", null, "")));
+                        new HomeDesignProjectDetail.HomeDesignRoomDto(202L, 22L, "主卧", "bedroom", objectMapper.createObjectNode(), objectMapper.createObjectNode(), "床头使用暖光壁灯", null, ""),
+                        new HomeDesignProjectDetail.HomeDesignRoomDto(203L, 22L, "未涂房间", "bedroom", objectMapper.createObjectNode(), objectMapper.createObjectNode(), "这个要求不应进入提示词", null, "")));
         HomeDesignGenerationItem item = new HomeDesignGenerationItem();
         item.setItemType("ROOM");
         item.setRoomId(202L);
@@ -97,8 +98,9 @@ class HomeDesignPromptBuilderTest {
 
         assertThat(prompt).contains("FLOOR PLAN IS A HARD GEOMETRY CONSTRAINT");
         assertThat(prompt).contains("Grid blueprint (x→right, y→down; .=not a room)", "All cells not present are not rooms");
-        assertThat(prompt).contains("second-floor-only", "主卧", "\"floorId\":22");
-        assertThat(prompt).doesNotContain("first-floor-only", "客厅", "\"floorId\":11");
+        assertThat(prompt).contains("second-floor-only", "主卧", "床头使用暖光壁灯", "\"roomCount\":1");
+        assertThat(prompt).contains("Every listed room's specialRequirements");
+        assertThat(prompt).doesNotContain("first-floor-only", "客厅", "\"floorId\":11", "未涂房间", "这个要求不应进入提示词");
     }
 
     @Test

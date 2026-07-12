@@ -10,8 +10,10 @@ import top.uigpt.dto.home.HomeDesignProjectDetail;
 import top.uigpt.entity.HomeDesignGenerationItem;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
@@ -137,12 +139,12 @@ public class HomeDesignPromptBuilder {
         }
 
         return """
-                Generate one photorealistic residential interior render from the structured data below.
-                FLOOR PLAN IS A HARD GEOMETRY CONSTRAINT: match its topology and coordinates exactly.
-                Do not add, remove, move, merge, split, or reinterpret any room, wall, opening, window, stair, or fixed furniture.
-                Do not invent a different home layout. Keep all unmentioned structure and objects unchanged.
-                For a room render, show only the target room while preserving its relationship to the exact floor plan.
-                For a birds-eye render, show every exact floor in the requested view, with no missing or extra rooms.
+                Generate one photorealistic residential interior render from the structured data below. This is an architectural-fidelity task, not free-form decoration.
+                FLOOR PLAN IS A HARD GEOMETRY CONSTRAINT and the source of truth: gridBlueprint is a coordinate map (x grows right, y grows down); each symbol is exactly one listed room. Match its topology, adjacency, outline, openings and roomCount exactly.
+                Do not add, remove, move, merge, split, or reinterpret any room, wall, opening, window, stair, or fixed furniture. Do not resize or relabel them either. A '.' cell is empty and must never become a room.
+                Render exactly the rooms listed in each floor's rooms array; never infer a kitchen, corridor, balcony, storage room or any other space that is absent.
+                Every listed room's specialRequirements and config are mandatory instructions for that room only. Apply all non-empty requirements visibly, do not transfer them to another room, and do not let style references override them.
+                For a room render, show only targetRoom while preserving its relationship to exactFloor. For a birds-eye render, show every exactFloor in the requested view with no missing or extra rooms.
 
                 """ + payload;
     }
@@ -155,16 +157,18 @@ public class HomeDesignPromptBuilder {
         out.put("name", floor.name() == null ? "" : floor.name());
         out.put("sortOrder", floor.sortOrder());
         out.put("ceilingHeight", floor.ceilingHeight() == null ? null : floor.ceilingHeight().doubleValue());
-        out.set("layout", nullToEmpty(floor.layout()));
-        out.put("gridBlueprint", gridBlueprint(floor.layout(), floor.id(), allRooms));
+        List<HomeDesignProjectDetail.HomeDesignRoomDto> paintedRooms = paintedRooms(floor, allRooms);
+        out.set("layout", layoutWithoutCells(floor.layout()));
+        out.put("roomCount", paintedRooms.size());
+        out.put("gridBlueprint", gridBlueprint(floor.layout(), floor.id(), paintedRooms));
         out.put(
                 "gridBlueprintRule",
                 "Each boundary between different room symbols, or between a symbol and '.', is a wall unless a listed door opens it. All cells not present are not rooms and must stay empty.");
+        out.put(
+                "roomRequirementsRule",
+                "Only rooms with painted grid cells are listed. Every non-empty specialRequirements and every config field is mandatory for its own room.");
         ArrayNode rooms = out.putArray("rooms");
-        for (HomeDesignProjectDetail.HomeDesignRoomDto room : allRooms) {
-            if (!floor.id().equals(room.floorId())) {
-                continue;
-            }
+        for (HomeDesignProjectDetail.HomeDesignRoomDto room : paintedRooms) {
             ObjectNode node = rooms.addObject();
             node.put("id", room.id());
             node.put("floorId", room.floorId());
@@ -177,10 +181,42 @@ public class HomeDesignPromptBuilder {
         return out;
     }
 
+    private List<HomeDesignProjectDetail.HomeDesignRoomDto> paintedRooms(
+            HomeDesignProjectDetail.HomeDesignFloorDto floor,
+            List<HomeDesignProjectDetail.HomeDesignRoomDto> allRooms) {
+        Set<Long> paintedRoomIds = paintedRoomIds(floor.layout());
+        return allRooms.stream()
+                .filter(room -> floor.id().equals(room.floorId()))
+                .filter(room -> paintedRoomIds.contains(room.id()))
+                .toList();
+    }
+
+    private Set<Long> paintedRoomIds(JsonNode layout) {
+        Set<Long> ids = new HashSet<>();
+        if (layout == null || !layout.path("cells").isArray()) {
+            return ids;
+        }
+        for (JsonNode cell : layout.path("cells")) {
+            if (cell.path("roomId").canConvertToLong()) {
+                ids.add(cell.path("roomId").asLong());
+            }
+        }
+        return ids;
+    }
+
+    private JsonNode layoutWithoutCells(JsonNode layout) {
+        if (layout == null || !layout.isObject()) {
+            return nullToEmpty(layout);
+        }
+        ObjectNode compact = ((ObjectNode) layout).deepCopy();
+        compact.remove("cells");
+        return compact;
+    }
+
     private String gridBlueprint(
             JsonNode layout, Long floorId, List<HomeDesignProjectDetail.HomeDesignRoomDto> allRooms) {
         JsonNode cells = layout == null ? null : layout.path("cells");
-        if (cells == null || !cells.isArray() || cells.isEmpty()) {
+        if (cells == null || !cells.isArray() || cells.isEmpty() || allRooms.isEmpty()) {
             return "Grid blueprint (x→right, y→down): no painted room cells.";
         }
         Map<Long, Character> symbols = new HashMap<>();
@@ -208,11 +244,18 @@ public class HomeDesignPromptBuilder {
             int x = cell.path("x").asInt();
             int y = cell.path("y").asInt();
             long roomId = cell.path("roomId").asLong(Long.MIN_VALUE);
-            painted.put(x + "," + y, symbols.getOrDefault(roomId, '?'));
+            Character symbol = symbols.get(roomId);
+            if (symbol == null) {
+                continue;
+            }
+            painted.put(x + "," + y, symbol);
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             minY = Math.min(minY, y);
             maxY = Math.max(maxY, y);
+        }
+        if (painted.isEmpty()) {
+            return "Grid blueprint (x→right, y→down): no painted room cells.";
         }
         StringBuilder blueprint = new StringBuilder("Grid blueprint (x→right, y→down; .=not a room). ");
         blueprint.append("Legend: ").append(legend).append('\n');
