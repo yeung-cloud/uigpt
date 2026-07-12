@@ -2964,7 +2964,7 @@ onUnmounted(() => {
 .ig-ai-loading-fill {
   height: 100%;
   border-radius: 99px;
-  background: linear-gradient(90deg, var(--ig-brand), #34d399);
+  background: linear-gradient(90deg, var(--ig-brand), var(--ig-brand-hover));
   transition: width 0.25s ease;
 }
 
@@ -3197,7 +3197,7 @@ onUnmounted(() => {
 }
 
 .ig-tool--active .ig-tool-hit {
-  background: linear-gradient(135deg, #10b981, #34d399);
+  background: linear-gradient(135deg, var(--ig-brand), var(--ig-brand-hover));
 }
 
 .ig-tool--active .ig-tool-indicator {
@@ -3209,7 +3209,7 @@ onUnmounted(() => {
 }
 
 .ig-tool--active:hover .ig-tool-hit {
-  background: linear-gradient(135deg, #10b981, #34d399);
+  background: linear-gradient(135deg, var(--ig-brand), var(--ig-brand-hover));
 }
 
 .ig-tool-cap {
@@ -4134,7 +4134,7 @@ onUnmounted(() => {
 }
 
 .ig-qpill--on {
-  background: linear-gradient(135deg, #10b981, #34d399);
+  background: linear-gradient(135deg, var(--ig-brand), var(--ig-brand-hover));
   color: #fff;
   animation: ig-seg-pop 0.12s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -5184,7 +5184,7 @@ html[data-theme='light'] .ig-studio-ai-bubble:not(.ig-studio-ai-bubble--err) {
   align-items: center;
   justify-content: center;
   color: var(--ig-send-fg);
-  background: linear-gradient(145deg, #10b981, #34d399);
+  background: linear-gradient(145deg, var(--ig-brand), var(--ig-brand-hover));
   box-shadow:
     0 8px 28px color-mix(in srgb, var(--ig-brand) 42%, transparent),
     0 0 0 1px rgba(255, 255, 255, 0.06) inset;

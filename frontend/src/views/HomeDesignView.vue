@@ -9,12 +9,14 @@ import {
   downloadHomeProjectZipUrl,
   getHomeGenerationJob,
   getHomeProject,
+  listHomeGenerationItems,
   listHomeProjects,
   patchHomeFloor,
   patchHomeProject,
   patchHomeRoom,
   proposeHomeLayout,
   selectHomeGenerationItem,
+  strictEditHomeGenerationItem,
   submitHomeGeneration,
 } from '../api/homeDesign'
 import { getAxiosErrorMessage } from '../utils/httpError'
@@ -51,11 +53,16 @@ const applying = ref(false)
 
 /** @type {import('vue').Ref<object|null>} */
 const generationJob = ref(null)
+/** @type {import('vue').Ref<object[]>} */
+const historyItems = ref([])
 const selectedItemId = ref(null)
+const strictEditing = ref(false)
 
 const createOpen = ref(false)
 const createName = ref('')
 const createSaving = ref(false)
+
+const POLL_MS = 1500
 
 let saveTimer = null
 let pollTimer = null
@@ -102,9 +109,21 @@ function applyProjectPayload(data) {
   activeFloorId.value = floor?.id ?? null
   layoutLocal.value = normalizeLayout(floor?.layout)
   proposal.value = null
+  void refreshHistory(data.id)
   queueMicrotask(() => {
     suppressLayoutWatch = false
   })
+}
+
+async function refreshHistory(projectId) {
+  const id = projectId ?? project.value?.id
+  if (!id) return
+  try {
+    const { data } = await listHomeGenerationItems(id)
+    historyItems.value = Array.isArray(data) ? data : []
+  } catch {
+    /* ignore */
+  }
 }
 
 function normalizeLayout(raw) {
@@ -259,6 +278,7 @@ async function onSubmitGeneration() {
     })
     generationJob.value = data
     startPolling(data.id)
+    await refreshHistory()
     showToast('已提交生成任务')
   } catch (e) {
     error.value = getAxiosErrorMessage(e, '提交生成失败')
@@ -272,8 +292,10 @@ function startPolling(jobId) {
     try {
       const { data } = await getHomeGenerationJob(project.value.id, jobId)
       generationJob.value = data
+      await refreshHistory()
       const done =
         data.status === 'COMPLETED' ||
+        data.status === 'SUCCEEDED' ||
         data.status === 'FAILED' ||
         data.status === 'CANCELLED'
       if (done) stopPolling()
@@ -282,7 +304,7 @@ function startPolling(jobId) {
     }
   }
   void tick()
-  pollTimer = setInterval(tick, 2500)
+  pollTimer = setInterval(tick, POLL_MS)
 }
 
 function stopPolling() {
@@ -310,19 +332,45 @@ async function onSelectItem(itemId) {
     selectedItemId.value = itemId
     const { data: detail } = await getHomeProject(project.value.id)
     project.value = detail
+    await refreshHistory()
     showToast('已设为当前版本')
   } catch (e) {
     error.value = getAxiosErrorMessage(e, '设置当前版本失败')
   }
 }
 
-function onStrictEdit() {
-  showToast('严格保真编辑将在下一版完善')
+function onPickHistoryItem(itemId) {
+  selectedItemId.value = itemId
+}
+
+async function onStrictEdit({ itemId, prompt }) {
+  if (!project.value || !itemId || !prompt) return
+  strictEditing.value = true
+  error.value = ''
+  try {
+    const { data } = await strictEditHomeGenerationItem(project.value.id, itemId, {
+      prompt,
+      imageSize: '2K',
+      aspectRatio: '16:9',
+    })
+    await refreshHistory()
+    selectedItemId.value = data.id
+    showToast('严格保真编辑完成，请确认后设为当前采用')
+  } catch (e) {
+    error.value = getAxiosErrorMessage(e, '严格保真编辑失败')
+  } finally {
+    strictEditing.value = false
+  }
 }
 
 function onDownloadZip() {
   if (!project.value) return
   window.open(downloadHomeProjectZipUrl(project.value.id), '_blank')
+}
+
+function onDownloadItem(item) {
+  if (!item?.imageUrl) return
+  window.open(item.imageUrl, '_blank')
 }
 
 async function onCreateProject() {
@@ -462,12 +510,16 @@ onUnmounted(() => {
 
         <HomeGenerationResults
           :job="generationJob"
+          :history-items="historyItems"
           :rooms="project.rooms || []"
           :selected-item-id="selectedItemId"
+          :editing="strictEditing"
           @cancel="onCancelJob"
           @select-current="onSelectItem"
+          @select-item="onPickHistoryItem"
           @strict-edit="onStrictEdit"
           @download="onDownloadZip"
+          @download-item="onDownloadItem"
         />
       </div>
 

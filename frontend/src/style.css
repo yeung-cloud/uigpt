@@ -80,30 +80,31 @@ html:not([data-theme]) {
   --chat-dock-stop-shadow: 0 6px 22px color-mix(in srgb, var(--chat-danger-fg) 28%, transparent);
   --chat-dock-stop-glow: 0 0 22px color-mix(in srgb, var(--chat-danger-fg) 32%, transparent);
 
-  /* 图片创作工作台：品牌青绿（与对话页 teal 区分） */
-  --ig-brand: #10b981;
-  --ig-brand-hover: #34d399;
-  --ig-brand-soft: color-mix(in srgb, #10b981 22%, transparent);
-  --ig-brand-softer: color-mix(in srgb, #10b981 12%, transparent);
-  --ig-brand-border: color-mix(in srgb, #10b981 45%, transparent);
+  /* 图片创作 / 全屋工作台：深石墨 + 靛紫强调（视觉方向 B） */
+  --ig-brand: #6d5dfc;
+  --ig-brand-hover: #a99dff;
+  --ig-brand-soft: color-mix(in srgb, #6d5dfc 22%, transparent);
+  --ig-brand-softer: color-mix(in srgb, #6d5dfc 12%, transparent);
+  --ig-brand-border: color-mix(in srgb, #6d5dfc 45%, transparent);
   --ig-glass-bg: color-mix(in srgb, var(--chat-panel) 82%, transparent);
   --ig-glass-border: color-mix(in srgb, var(--chat-border-strong) 70%, transparent);
-  --ig-send-fg: #042f2e;
-  /* 图片创作：主工作区底色（与对话流画布同源渐变，保证左中右 + 底栏一体） */
-  --ig-workspace-bg: var(--chat-flow-bg-base);
+  --ig-send-fg: #0e0f18;
+  /* 图片创作：主工作区底色（石墨渐变） */
+  --ig-workspace-bg: linear-gradient(165deg, #12141a 0%, #0e1015 48%, #14161f 100%);
   /* 图片创作：右栏独立深色表面（与中央渐变区分层次） */
-  --ig-panel-surface: #0d0d0f;
+  --ig-panel-surface: #12141a;
   --ig-panel-border: rgba(255, 255, 255, 0.06);
-  /* 图片创作：面板 / 轨道 / 输入区表面（与对话深色毛玻璃对齐） */
-  --ig-rail-bg: #0d0d0f;
-  --ig-panel-bg: #0d0d0f;
-  --ig-input-surface: #141416;
+  /* 图片创作：面板 / 轨道 / 输入区表面 */
+  --ig-rail-bg: #12141a;
+  --ig-panel-bg: #16181f;
+  --ig-input-surface: #1a1c24;
   --ig-card-fill: rgba(255, 255, 255, 0.03);
   --ig-divider-soft: rgba(255, 255, 255, 0.06);
   --ig-tool-default-icon: rgba(255, 255, 255, 0.5);
   --ig-muted-40: rgba(255, 255, 255, 0.4);
   --ig-muted-50: rgba(255, 255, 255, 0.5);
   --ig-muted-60: rgba(255, 255, 255, 0.6);
+  --ig-radius: 12px;
 
   color-scheme: dark;
 }

@@ -300,7 +300,7 @@ watch(
   letter-spacing: -0.02em;
   text-decoration: none;
   color: var(--chat-send-fg, #fff);
-  background: linear-gradient(135deg, var(--chat-link-accent-fg, #6366f1), #8b5cf6);
+  background: linear-gradient(135deg, var(--ig-brand, #6d5dfc), var(--ig-brand-hover, #a99dff));
 }
 
 .mod-nav {
@@ -331,8 +331,8 @@ watch(
 }
 
 .mod-nav-item--active {
-  background: color-mix(in srgb, var(--chat-link-accent-fg, #6366f1) 18%, transparent);
-  border-color: color-mix(in srgb, var(--chat-link-accent-fg, #6366f1) 35%, transparent);
+  background: color-mix(in srgb, var(--ig-brand, #6d5dfc) 18%, transparent);
+  border-color: color-mix(in srgb, var(--ig-brand, #6d5dfc) 35%, transparent);
 }
 
 .mod-nav-ic {

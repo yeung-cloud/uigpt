@@ -126,8 +126,8 @@ function sessionSkillDotClass(s) {
 <style scoped>
 /* 与 ChatSidebar 侧栏会话区同源变量与排版 */
 .iss-root {
-  --sb-brand: #2dd4bf;
-  --sb-brand2: #34d399;
+  --sb-brand: var(--ig-brand);
+  --sb-brand2: var(--ig-brand-hover);
   position: relative;
   flex-shrink: 0;
   width: 100%;
@@ -157,12 +157,7 @@ function sessionSkillDotClass(s) {
   width: 100%;
   height: 46px;
   border: none;
-  border-radius: 999px;
-  cursor: pointer;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  color: var(--chat-send-fg);
-  background: linear-gradient(120deg, var(--chat-send-bg-start) 0%, var(--chat-send-bg-end) 100%);
+  border-radius: 14px;
   box-shadow:
     0 10px 28px color-mix(in srgb, var(--chat-send-bg-end) 35%, transparent),
     0 0 0 1px color-mix(in srgb, var(--chat-fg-strong) 10%, transparent) inset;

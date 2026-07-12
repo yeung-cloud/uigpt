@@ -17,11 +17,14 @@ import top.uigpt.entity.HomeDesignGenerationJob;
 import top.uigpt.entity.HomeDesignProject;
 import top.uigpt.entity.HomeDesignRoom;
 import top.uigpt.entity.User;
+import top.uigpt.imagestudio.orchestration.ImageToolExecutor;
 import top.uigpt.repository.HomeDesignGenerationItemRepository;
 import top.uigpt.repository.HomeDesignGenerationJobRepository;
 import top.uigpt.repository.HomeDesignRoomRepository;
 import top.uigpt.repository.UserRepository;
+import top.uigpt.service.ApiYiImageService.NanoBananaInlineImage;
 
+import java.io.ByteArrayInputStream;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -43,6 +46,7 @@ public class HomeDesignGenerationService {
     private final PointsService pointsService;
     private final HomeDesignGenerationRunner generationRunner;
     private final ObjectStorageService objectStorageService;
+    private final ImageToolExecutor imageToolExecutor;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Transactional
@@ -205,6 +209,166 @@ public class HomeDesignGenerationService {
         item.setSelectedCurrent(true);
         itemRepository.save(item);
         return toDto(job, itemRepository.findAllByJobIdOrderByIdAsc(job.getId()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<HomeDesignGenerationItemDto> listProjectItems(String username, long projectId) {
+        projectService.requireProject(username, projectId);
+        List<HomeDesignGenerationItemDto> out = new ArrayList<>();
+        for (HomeDesignGenerationJob job :
+                jobRepository.findAllByProjectIdOrderByCreatedAtDesc(projectId)) {
+            for (HomeDesignGenerationItem item :
+                    itemRepository.findAllByJobIdOrderByIdAsc(job.getId())) {
+                out.add(toItemDto(item));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 基于已成功生成图做单图严格保真编辑；新图加入历史且不自动设为当前采用，也不反写房间配置。
+     */
+    @Transactional
+    public HomeDesignGenerationItemDto strictEditItem(
+            String username,
+            long projectId,
+            long itemId,
+            String prompt,
+            String imageSize,
+            String aspectRatio) {
+        if (!objectStorageService.isReady()) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    objectStorageService.getUnavailableReason() != null
+                            ? objectStorageService.getUnavailableReason()
+                            : "对象存储未就绪");
+        }
+        User user = requireUser(username);
+        projectService.requireProject(username, projectId);
+        String instruction = prompt == null ? "" : prompt.strip();
+        if (instruction.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写编辑说明");
+        }
+        HomeDesignGenerationItem source =
+                itemRepository
+                        .findById(itemId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "生成项不存在"));
+        jobRepository
+                .findByIdAndProjectId(source.getJobId(), projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "生成项不存在"));
+        if (!"SUCCEEDED".equals(source.getStatus())
+                || source.getObjectKey() == null
+                || source.getObjectKey().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "仅可对成功出图结果做严格保真编辑");
+        }
+        byte[] sourceBytes = objectStorageService.getObjectBytes(source.getObjectKey());
+        if (sourceBytes == null || sourceBytes.length == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "原图不可用");
+        }
+
+        String size = blankOr(imageSize, "2K");
+        String aspect = blankOr(aspectRatio, "16:9");
+        int cost = ImageGenerationPointCosts.forNanoBananaImageSize(size);
+        pointsService.assertAndDeduct(user.getId(), cost, "home_design_strict_edit");
+
+        HomeDesignGenerationJob editJob = new HomeDesignGenerationJob();
+        editJob.setProjectId(projectId);
+        editJob.setUserId(user.getId());
+        editJob.setStatus("RUNNING");
+        editJob.setCancelRequested(false);
+        try {
+            ObjectNode reqJson = objectMapper.createObjectNode();
+            reqJson.put("imageSize", size);
+            reqJson.put("aspectRatio", aspect);
+            reqJson.put("sourceItemId", source.getId());
+            reqJson.put("strictEdit", true);
+            editJob.setRequestJson(objectMapper.writeValueAsString(reqJson));
+        } catch (Exception e) {
+            pointsService.refund(user.getId(), cost, "home_design_strict_edit_refund");
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "无法保存编辑任务");
+        }
+        editJob = jobRepository.save(editJob);
+
+        HomeDesignGenerationItem draft = new HomeDesignGenerationItem();
+        draft.setJobId(editJob.getId());
+        draft.setRoomId(source.getRoomId());
+        draft.setItemType(source.getItemType());
+        draft.setStatus("RUNNING");
+        draft.setPointsCost(cost);
+        draft.setBirdsEyeView(source.getBirdsEyeView());
+        draft.setSelectedCurrent(false);
+        draft = itemRepository.save(draft);
+
+        try {
+            String mime =
+                    source.getMimeType() == null || source.getMimeType().isBlank()
+                            ? sniffImageMime(sourceBytes)
+                            : source.getMimeType();
+            String promptForApi = strictFidelityPrompt(instruction);
+            byte[] out =
+                    imageToolExecutor.nanoBananaEditImages(
+                            promptForApi,
+                            List.of(new NanoBananaInlineImage(mime, sourceBytes)),
+                            aspect,
+                            size);
+            if (out == null || out.length == 0) {
+                throw new IllegalStateException("编辑结果为空");
+            }
+            String outMime = sniffImageMime(out);
+            String ext = extensionFromMime(outMime);
+            String key =
+                    objectStorageService.putStudioObject(
+                            user.getId(),
+                            ext,
+                            new ByteArrayInputStream(out),
+                            out.length,
+                            outMime);
+            draft.setObjectKey(key);
+            draft.setImageUrl(objectStorageService.browserReadableUrl(key));
+            draft.setMimeType(outMime);
+            draft.setStatus("SUCCEEDED");
+            draft.setErrorMessage(null);
+            draft = itemRepository.save(draft);
+            editJob.setStatus("SUCCEEDED");
+            jobRepository.save(editJob);
+            return toItemDto(draft);
+        } catch (RuntimeException e) {
+            draft.setStatus("FAILED");
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            draft.setErrorMessage(msg.length() > 1000 ? msg.substring(0, 1000) : msg);
+            itemRepository.save(draft);
+            editJob.setStatus("FAILED");
+            jobRepository.save(editJob);
+            pointsService.refund(user.getId(), cost, "home_design_strict_edit_refund");
+            throw e instanceof ResponseStatusException
+                    ? e
+                    : new ResponseStatusException(HttpStatus.BAD_GATEWAY, "严格保真编辑失败：" + msg);
+        }
+    }
+
+    private static String strictFidelityPrompt(String instruction) {
+        return "Use the supplied image as the sole reference. Change only the explicitly requested detail. "
+                + "Keep composition, camera angle, room structure, object placement, style, lighting, "
+                + "and every unmentioned region unchanged. Do not add, remove, or redesign anything else.\n\n"
+                + (instruction == null ? "" : instruction);
+    }
+
+    private static String sniffImageMime(byte[] bytes) {
+        if (bytes != null
+                && bytes.length >= 3
+                && (bytes[0] & 0xff) == 0xff
+                && (bytes[1] & 0xff) == 0xd8) {
+            return "image/jpeg";
+        }
+        if (bytes != null
+                && bytes.length >= 12
+                && bytes[0] == 'R'
+                && bytes[1] == 'I'
+                && bytes[2] == 'F'
+                && bytes[3] == 'F') {
+            return "image/webp";
+        }
+        return "image/png";
     }
 
     @Transactional(readOnly = true)

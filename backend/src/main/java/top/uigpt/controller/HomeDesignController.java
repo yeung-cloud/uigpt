@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import top.uigpt.dto.home.HomeDesignFloorPatch;
+import top.uigpt.dto.home.HomeDesignGenerationItemDto;
 import top.uigpt.dto.home.HomeDesignGenerationJobDto;
 import top.uigpt.dto.home.HomeDesignProjectDetail;
 import top.uigpt.dto.home.HomeDesignProjectPatch;
@@ -23,6 +24,7 @@ import top.uigpt.dto.home.HomeDesignProjectSummary;
 import top.uigpt.dto.home.HomeDesignRoomPatch;
 import top.uigpt.dto.home.HomeGenerationRequest;
 import top.uigpt.dto.home.HomeLayoutProposal;
+import top.uigpt.dto.home.HomeStrictEditRequest;
 import top.uigpt.security.SecurityUtils;
 import top.uigpt.service.HomeDesignAgentService;
 import top.uigpt.service.HomeDesignGenerationService;
@@ -149,6 +151,25 @@ public class HomeDesignController {
     public HomeDesignGenerationJobDto selectCurrentItem(
             @PathVariable long projectId, @PathVariable long itemId) {
         return generationService.selectCurrentItem(requireUser(), projectId, itemId);
+    }
+
+    @GetMapping("/projects/{projectId}/generation-items")
+    public List<HomeDesignGenerationItemDto> listGenerationItems(@PathVariable long projectId) {
+        return generationService.listProjectItems(requireUser(), projectId);
+    }
+
+    @PostMapping("/projects/{projectId}/generation-items/{itemId}/strict-edit")
+    public HomeDesignGenerationItemDto strictEditItem(
+            @PathVariable long projectId,
+            @PathVariable long itemId,
+            @Valid @RequestBody HomeStrictEditRequest body) {
+        return generationService.strictEditItem(
+                requireUser(),
+                projectId,
+                itemId,
+                body.prompt(),
+                body.imageSize(),
+                body.aspectRatio());
     }
 
     @GetMapping("/projects/{projectId}/download.zip")

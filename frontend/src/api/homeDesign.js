@@ -62,5 +62,14 @@ export const selectHomeGenerationItem = (projectId, itemId) =>
     `/home-design/projects/${encodeURIComponent(projectId)}/generation-items/${encodeURIComponent(itemId)}/select`,
   )
 
+export const listHomeGenerationItems = (projectId) =>
+  http.get(`/home-design/projects/${encodeURIComponent(projectId)}/generation-items`)
+
+export const strictEditHomeGenerationItem = (projectId, itemId, body) =>
+  http.post(
+    `/home-design/projects/${encodeURIComponent(projectId)}/generation-items/${encodeURIComponent(itemId)}/strict-edit`,
+    body,
+  )
+
 export const downloadHomeProjectZipUrl = (projectId) =>
   `/api/home-design/projects/${encodeURIComponent(projectId)}/download.zip`

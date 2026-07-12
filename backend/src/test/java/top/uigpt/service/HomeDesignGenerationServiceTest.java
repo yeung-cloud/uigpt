@@ -14,6 +14,7 @@ import top.uigpt.entity.HomeDesignGenerationJob;
 import top.uigpt.entity.HomeDesignProject;
 import top.uigpt.entity.HomeDesignRoom;
 import top.uigpt.entity.User;
+import top.uigpt.imagestudio.orchestration.ImageToolExecutor;
 import top.uigpt.repository.HomeDesignGenerationItemRepository;
 import top.uigpt.repository.HomeDesignGenerationJobRepository;
 import top.uigpt.repository.HomeDesignRoomRepository;
@@ -24,8 +25,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -49,6 +51,8 @@ class HomeDesignGenerationServiceTest {
     private HomeDesignGenerationRunner generationRunner;
     @Mock
     private ObjectStorageService objectStorageService;
+    @Mock
+    private ImageToolExecutor imageToolExecutor;
 
     private HomeDesignGenerationService service;
 
@@ -63,7 +67,8 @@ class HomeDesignGenerationServiceTest {
                         userRepository,
                         pointsService,
                         generationRunner,
-                        objectStorageService);
+                        objectStorageService,
+                        imageToolExecutor);
     }
 
     @Test
@@ -153,6 +158,72 @@ class HomeDesignGenerationServiceTest {
         verify(itemRepository).save(cap.capture());
         assertThat(cap.getValue().getStatus()).isEqualTo("CANCELLED");
         verify(pointsService, never()).refund(eq(5L), eq(64), anyString());
+    }
+
+    @Test
+    void strictEditCreatesNewHistoryItemWithoutSelectingCurrent() {
+        User alice = new User();
+        alice.setId(5L);
+        alice.setUsername("alice");
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+
+        HomeDesignProject project = new HomeDesignProject();
+        project.setId(100L);
+        project.setUserId(5L);
+        when(projectService.requireProject("alice", 100L)).thenReturn(project);
+
+        HomeDesignGenerationJob sourceJob = new HomeDesignGenerationJob();
+        sourceJob.setId(50L);
+        sourceJob.setProjectId(100L);
+        sourceJob.setUserId(5L);
+        when(jobRepository.findByIdAndProjectId(50L, 100L)).thenReturn(Optional.of(sourceJob));
+
+        HomeDesignGenerationItem source = new HomeDesignGenerationItem();
+        source.setId(7L);
+        source.setJobId(50L);
+        source.setRoomId(3L);
+        source.setItemType("ROOM");
+        source.setStatus("SUCCEEDED");
+        source.setObjectKey("cos/key.png");
+        source.setImageUrl("https://cdn/x.png");
+        source.setMimeType("image/png");
+        source.setSelectedCurrent(true);
+        source.setPointsCost(32);
+        when(itemRepository.findById(7L)).thenReturn(Optional.of(source));
+        when(objectStorageService.isReady()).thenReturn(true);
+        when(objectStorageService.getObjectBytes("cos/key.png")).thenReturn(new byte[] {(byte) 0x89, 'P', 'N', 'G'});
+        when(imageToolExecutor.nanoBananaEditImages(anyString(), any(), anyString(), anyString()))
+                .thenReturn(new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff});
+        when(objectStorageService.putStudioObject(eq(5L), anyString(), any(), anyLong(), anyString()))
+                .thenReturn("cos/edited.jpg");
+        when(objectStorageService.browserReadableUrl("cos/edited.jpg")).thenReturn("https://cdn/edited.jpg");
+
+        when(jobRepository.save(any())).thenAnswer(inv -> {
+            HomeDesignGenerationJob j = inv.getArgument(0);
+            if (j.getId() == null) {
+                j.setId(99L);
+            }
+            return j;
+        });
+        when(itemRepository.save(any())).thenAnswer(inv -> {
+            HomeDesignGenerationItem it = inv.getArgument(0);
+            if (it.getId() == null) {
+                it.setId(88L);
+            }
+            return it;
+        });
+
+        var dto =
+                service.strictEditItem(
+                        "alice", 100L, 7L, "把窗帘改成米色", "2K", "16:9");
+
+        int cost = ImageGenerationPointCosts.forNanoBananaImageSize("2K");
+        verify(pointsService).assertAndDeduct(5L, cost, "home_design_strict_edit");
+        assertThat(dto.id()).isEqualTo(88L);
+        assertThat(dto.roomId()).isEqualTo(3L);
+        assertThat(dto.status()).isEqualTo("SUCCEEDED");
+        assertThat(dto.selectedCurrent()).isFalse();
+        assertThat(dto.imageUrl()).isEqualTo("https://cdn/edited.jpg");
     }
 
     private static HomeDesignRoom room(long id, long projectId) {

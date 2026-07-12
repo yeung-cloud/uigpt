@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋生成结果与深色 B 视觉统一
+
+- 变更摘要：全屋结果区支持 1.5s 轮询、历史图点选、单图严格保真编辑（新图入历史且不自动采用）；图片工作台与侧栏统一石墨底 + `#6d5dfc` / `#a99dff` 强调色。
+- 影响文件：`HomeDesignGenerationService.java`、`HomeDesignController.java`、`HomeStrictEditRequest.java`、`HomeDesignGenerationServiceTest.java`、`frontend/src/api/homeDesign.js`、`HomeDesignView.vue`、`HomeGenerationResults.vue`、`ImageGenView.vue`、`image-studio/*`、`ModuleLayout.vue`、`style.css`、`docs/setup.md`
+- 影响：`GET .../generation-items` 列出项目历史；`POST .../generation-items/{id}/strict-edit` 按一张预扣/失败退款；取消仅对仍排队项生效；未改 `package-lock.json`。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignGenerationServiceTest test` 通过；`cd frontend && npm run build` 通过。
+
 ### 2026-07-12 - 全屋设计户型工作台前端
 
 - 变更摘要：新增受登录保护的 `/home-design` 路由与导航；原生 SVG 户型画布（网格/墙体/房间/家具）、500ms 防抖自动保存，以及 AI 布局提案确认后再应用的右栏工作台。
