@@ -92,11 +92,7 @@ public class ImageStudioController {
         }
     }
 
-    /**
-     * 文生图多候选：Nano Banana 为 Gemini {@code generateContent}，无 OpenAI {@code n} 参数，故服务端并行多路（默认 2，可由
-     * {@link ImageStudioTextRequest#getCandidateCount()} 指定，上限见 {@code uigpt.image-studio.pair-max-candidates}）。积分按「一次用户动作」仅扣
-     * {@link ImageGenerationPointCosts#forNanoBananaImageSize} 一档（与单次文生图相同，非按张×N）。
-     */
+    /** 文生图首轮固定生成四张候选；每张独立预扣积分，失败槽自动退款。 */
     @PostMapping("/nano-banana/text-to-image-pair")
     public ImageStudioPairResponse nanoBananaTextToImagePair(
             @Valid @RequestBody ImageStudioTextRequest body) {
@@ -107,18 +103,24 @@ public class ImageStudioController {
                         .findByUsername(username)
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "请先登录"));
         int cost = ImageGenerationPointCosts.forNanoBananaImageSize(body.getImageSize());
-        int n = imageStudioNanoBananaOrchestrator.resolveParallelCandidateCount(body.getCandidateCount());
-        FinalImagePrompt fp = imageStudioNanoBananaOrchestrator.buildFinalPromptForTextRequest(body);
-        List<byte[]> raw =
-                imageStudioNanoBananaOrchestrator.parallelTextToImage(
-                        fp.promptForApi(), body.getAspectRatio(), body.getImageSize(), n);
-        if (!anyNonEmpty(raw)) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "多路文生图均失败，请稍后重试");
-        }
-        Integer recommended = imageStudioNanoBananaOrchestrator.selectRecommendedSlot(raw, body.getPrompt());
-
-        pointsService.assertAndDeduct(user.getId(), cost, "image_studio_txt2img_pair");
+        int n = ImageStudioNanoBananaOrchestrator.INITIAL_CANDIDATE_COUNT;
+        int charged = cost * n;
+        pointsService.assertAndDeduct(user.getId(), charged, "image_studio_txt2img_initial");
         try {
+            FinalImagePrompt fp = imageStudioNanoBananaOrchestrator.buildFinalPromptForTextRequest(body);
+            List<byte[]> raw =
+                    imageStudioNanoBananaOrchestrator.generateFourTextCandidates(
+                            fp.promptForApi(), body.getAspectRatio(), body.getImageSize());
+            int failed = n - (int) raw.stream().filter(b -> b != null && b.length > 0).count();
+            if (failed == n) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "多路文生图均失败，请稍后重试");
+            }
+            if (failed > 0) {
+                int refund = cost * failed;
+                pointsService.refund(user.getId(), refund, "image_studio_txt2img_initial_failed");
+                charged -= refund;
+            }
+            Integer recommended = imageStudioNanoBananaOrchestrator.selectRecommendedSlot(raw, body.getPrompt());
             return buildMultiSlotPairResponse(
                     username,
                     raw,
@@ -129,7 +131,7 @@ public class ImageStudioController {
                     body.getImageStudioSessionId(),
                     body.getStudioToolId());
         } catch (RuntimeException e) {
-            pointsService.refund(user.getId(), cost, "image_studio_txt2img_pair_refund");
+            pointsService.refund(user.getId(), charged, "image_studio_txt2img_initial_refund");
             throw e;
         }
     }
@@ -163,9 +165,7 @@ public class ImageStudioController {
         }
     }
 
-    /**
-     * 图片编辑多候选：并行多路相同（或经多样化配置略调）的 prompt + 参考图。扣费规则同 {@link #nanoBananaTextToImagePair}。
-     */
+    /** 图片编辑首轮固定生成四张候选；每张独立预扣积分，失败槽自动退款。 */
     @PostMapping("/nano-banana/edit-pair")
     public ImageStudioPairResponse nanoBananaEditPair(
             @Valid @RequestBody ImageStudioEditRequest body) {
@@ -176,19 +176,25 @@ public class ImageStudioController {
                         .findByUsername(username)
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "请先登录"));
         int cost = ImageGenerationPointCosts.forNanoBananaImageSize(body.getImageSize());
-        int n = imageStudioNanoBananaOrchestrator.resolveParallelCandidateCount(body.getCandidateCount());
-        FinalImagePrompt fp = imageStudioNanoBananaOrchestrator.buildFinalPromptForEditRequest(body);
-        List<NanoBananaInlineImage> list = decodeEditInlineImages(body);
-        List<byte[]> raw =
-                imageStudioNanoBananaOrchestrator.parallelEdit(
-                        fp.promptForApi(), list, body.getAspectRatio(), body.getImageSize(), n);
-        if (!anyNonEmpty(raw)) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "多路编辑均失败，请稍后重试");
-        }
-        Integer recommended = imageStudioNanoBananaOrchestrator.selectRecommendedSlot(raw, body.getPrompt());
-
-        pointsService.assertAndDeduct(user.getId(), cost, "image_studio_edit_pair");
+        int n = ImageStudioNanoBananaOrchestrator.INITIAL_CANDIDATE_COUNT;
+        int charged = cost * n;
+        pointsService.assertAndDeduct(user.getId(), charged, "image_studio_edit_initial");
         try {
+            FinalImagePrompt fp = imageStudioNanoBananaOrchestrator.buildFinalPromptForEditRequest(body);
+            List<NanoBananaInlineImage> list = decodeEditInlineImages(body);
+            List<byte[]> raw =
+                    imageStudioNanoBananaOrchestrator.generateFourEditCandidates(
+                            fp.promptForApi(), list, body.getAspectRatio(), body.getImageSize());
+            int failed = n - (int) raw.stream().filter(b -> b != null && b.length > 0).count();
+            if (failed == n) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "多路编辑均失败，请稍后重试");
+            }
+            if (failed > 0) {
+                int refund = cost * failed;
+                pointsService.refund(user.getId(), refund, "image_studio_edit_initial_failed");
+                charged -= refund;
+            }
+            Integer recommended = imageStudioNanoBananaOrchestrator.selectRecommendedSlot(raw, body.getPrompt());
             return buildMultiSlotPairResponse(
                     username,
                     raw,
@@ -199,7 +205,7 @@ public class ImageStudioController {
                     body.getImageStudioSessionId(),
                     body.getStudioToolId());
         } catch (RuntimeException e) {
-            pointsService.refund(user.getId(), cost, "image_studio_edit_pair_refund");
+            pointsService.refund(user.getId(), charged, "image_studio_edit_initial_refund");
             throw e;
         }
     }
