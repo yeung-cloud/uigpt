@@ -53,10 +53,10 @@ cd backend && ./start-dev.sh
 
 ### 2026-07-12 - 全屋格子涂色画布设计规格
 
-- 变更摘要：新增户型「格子涂色 + 框选/右键删除 + 可删楼层」设计规格，待实施。
+- 变更摘要：新增户型「格子涂色 + 框选/右键删除 + 可删楼层 + 项目列表两级导航」设计规格，待实施。
 - 影响文件：`docs/superpowers/specs/2026-07-12-home-design-grid-canvas-design.md`、`docs/setup.md`
-- 影响：明确 `layout.cells`、房间 polygon 自动生成与 `DELETE .../floors/{id}`；未改运行时。
-- 验证：规格经产品确认三段设计；未跑构建。
+- 影响：明确 `layout.cells`、房间 polygon 自动生成、`DELETE .../floors/{id}`、列表↔工作台；未改运行时。
+- 验证：规格经产品确认；未跑构建。
 
 ### 2026-07-12 - 全屋设计与图片工作台改造收尾
 
