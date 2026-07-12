@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - RAG 绑定公共库与用户私有库
+
+- 变更摘要：新增 `/api/knowledge-bases`；导入任务绑定 `owner + baseId`；私有库写入 `uigpt_kb_private_{id}`；作图检索自动合并当前用户私有库与可选公共库，并忽略客户端自定义 Qdrant collection。
+- 影响文件：`KnowledgeBaseController.java`、`RagService.java`、`KnowledgeImportJobService.java`、`KnowledgeImportAsyncRunner.java`、`KnowledgeDocumentService.java`、`NanoBananaPromptPlanner.java`、`RagServiceKnowledgeScopeTest.java`、`docs/setup.md`
+- 影响：普通用户只能导入/管理自己的私有库；管理员继续用 `/api/admin/rag` 管理公共库；文本类导入限 PDF/Word/TXT/MD/CSV。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=RagServiceKnowledgeScopeTest,KnowledgeBaseServiceTest test` 通过。
+
 ### 2026-07-12 - 公共与私有知识库一级实体
 
 - 变更摘要：新增 `knowledge_bases` 表与 `KnowledgeBaseService` 权限边界；文档归属 `knowledge_base_id`；迁移将旧文档挂到公共库。普通用户只能访问自己的私有库，公共库仍由超级管理员管理。

@@ -13,6 +13,10 @@ import org.springframework.web.util.UriUtils;
 import top.uigpt.config.AppProperties;
 import top.uigpt.dto.ChatMessageDto;
 import top.uigpt.dto.ChatRequest;
+import top.uigpt.entity.KnowledgeBase;
+import top.uigpt.entity.User;
+import top.uigpt.repository.KnowledgeBaseRepository;
+import top.uigpt.repository.UserRepository;
 
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
@@ -21,8 +25,10 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * 使用 Qdrant 向量检索 + OpenAI 兼容 {@code /v1/embeddings} 为对话注入知识库上下文（首条 system，不落库）。
@@ -38,14 +44,20 @@ public class RagService {
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
     private final RestClient ragRestClient;
+    private final KnowledgeBaseRepository knowledgeBaseRepository;
+    private final UserRepository userRepository;
 
     public RagService(
             AppProperties appProperties,
             ObjectMapper objectMapper,
-            @Qualifier("ragRestClient") RestClient ragRestClient) {
+            @Qualifier("ragRestClient") RestClient ragRestClient,
+            KnowledgeBaseRepository knowledgeBaseRepository,
+            UserRepository userRepository) {
         this.appProperties = appProperties;
         this.objectMapper = objectMapper;
         this.ragRestClient = ragRestClient;
+        this.knowledgeBaseRepository = knowledgeBaseRepository;
+        this.userRepository = userRepository;
     }
 
     /**
@@ -97,16 +109,14 @@ public class RagService {
      * <p>{@code useRag} 为 {@code false} 时直接返回 {@code mergedPromptForApi}；为 {@code null} 或 {@code true} 且全局
      * RAG 已启用并配全时尝试检索，失败或无命中则原样返回。
      *
-     * @param mergedPromptForApi 即将送往绘图 API 的完整 prompt（可已含会话摘要等）
-     * @param embeddingQueryText 用于向量检索的短文本，建议用用户本轮指令（如 {@code prompt} / {@code userMessage}）
-     * @param useRag 为 {@code false} 时跳过检索
-     * @param ragCollectionOverride 可选 Qdrant 集合名；非法或空则用配置默认
+     * <p>不再接受客户端自定义 collection；仅检索默认公共集合。带用户作用域请用
+     * {@link #retrieveKnowledgeBlockForImage(String, boolean, String)}。
      */
     public String augmentPromptForImage(
             String mergedPromptForApi,
             String embeddingQueryText,
             Boolean useRag,
-            String ragCollectionOverride) {
+            String ragCollectionOverrideIgnored) {
         String merged = mergedPromptForApi == null ? "" : mergedPromptForApi;
         if (Boolean.FALSE.equals(useRag)) {
             return merged;
@@ -115,9 +125,12 @@ public class RagService {
         if (!cfg.isEnabled() || !isRagVectorPipelineReady(cfg)) {
             return merged;
         }
-        String collection = resolveCollectionForImage(ragCollectionOverride, cfg);
+        String collection = publicCollectionName();
         if (collection == null) {
             return merged;
+        }
+        if (ragCollectionOverrideIgnored != null && !ragCollectionOverrideIgnored.isBlank()) {
+            log.warn("忽略客户端 ragCollection 覆盖（作图扩写）：{}", ragCollectionOverrideIgnored.strip());
         }
         String query = embeddingQueryText == null ? "" : embeddingQueryText.strip();
         if (query.isBlank()) {
@@ -145,16 +158,9 @@ public class RagService {
     }
 
     /**
-     * 仅执行作图侧向量检索并返回可拼入 Prompt 的知识块（含固定头）；未启用 RAG、无命中或失败时返回空字符串。
-     *
-     * <p>用于图片工作台三阶段流水线：第二阶段在「意图 JSON」得到 {@code rag_embedding_query} 后再检索。
+     * 受控检索：当前用户全部私有库 + 可选公共库。忽略任何客户端传入的 collection 名。
      */
-    public String retrieveKnowledgeBlockForImage(
-            String embeddingQueryText, Boolean useRag, String ragCollectionOverride) {
-        if (Boolean.FALSE.equals(useRag)) {
-            log.info("[作图RAG] 跳过检索：useRag=false（例如 studioSkillId=universal_master 关闭知识块）");
-            return "";
-        }
+    public String retrieveKnowledgeBlockForUser(String username, boolean usePublic, String embeddingQueryText) {
         AppProperties.Rag cfg = appProperties.getRag();
         if (!cfg.isEnabled() || !isRagVectorPipelineReady(cfg)) {
             log.info(
@@ -163,17 +169,14 @@ public class RagService {
                     isRagVectorPipelineReady(cfg));
             return "";
         }
-        String collection = resolveCollectionForImage(ragCollectionOverride, cfg);
-        if (collection == null) {
-            log.info(
-                    "[作图RAG] 跳过检索：无有效 Qdrant 集合名 override={} defaultCollection={}",
-                    ragCollectionOverride,
-                    cfg.getCollection());
+        List<String> collections = collectionsForImage(username, usePublic);
+        if (collections.isEmpty()) {
+            log.info("[作图RAG] 跳过检索：用户无可用知识库集合 username={}", username);
             return "";
         }
         String query = embeddingQueryText == null ? "" : embeddingQueryText.strip();
         if (query.isBlank()) {
-            log.info("[作图RAG] 跳过检索：embedding 查询句为空 collection={}", collection);
+            log.info("[作图RAG] 跳过检索：embedding 查询句为空 collections={}", collections);
             return "";
         }
         int maxQ = Math.max(256, cfg.getMaxQueryChars());
@@ -183,22 +186,22 @@ public class RagService {
         try {
             List<Float> vector = embedQuery(cfg, query);
             if (vector.isEmpty()) {
-                log.info("[作图RAG] 检索未注入：embedding 返回空向量 collection={} queryLen={}", collection, query.length());
+                log.info("[作图RAG] 检索未注入：embedding 返回空向量 queryLen={}", query.length());
                 return "";
             }
-            List<ScoredChunk> chunks = search(cfg, collection, vector);
+            List<ScoredChunk> chunks = searchMany(cfg, collections, vector);
             if (chunks.isEmpty()) {
                 log.info(
-                        "[作图RAG] 检索未注入：Qdrant 无命中 collection={} queryLen={}（集合无数据或相似度过低）",
-                        collection,
+                        "[作图RAG] 检索未注入：Qdrant 无命中 collections={} queryLen={}",
+                        collections,
                         query.length());
                 return "";
             }
             String block = buildContextBlock(chunks);
             String full = RAG_SYSTEM_HEADER + block;
             log.info(
-                    "[作图RAG] 已注入知识块 collection={} chunks={} queryLen={} blockLen={}",
-                    collection,
+                    "[作图RAG] 已注入知识块 collections={} chunks={} queryLen={} blockLen={}",
+                    collections,
                     chunks.size(),
                     query.length(),
                     full.length());
@@ -209,28 +212,92 @@ public class RagService {
         }
     }
 
-    private String resolveCollectionForImage(String ragCollectionOverride, AppProperties.Rag cfg) {
-        if (ragCollectionOverride != null && !ragCollectionOverride.isBlank()) {
-            String s = ragCollectionOverride.strip();
-            if (validCollectionName(s)) {
-                return s;
-            }
-            log.warn("忽略非法 ragCollection: {}", s);
+    /**
+     * 仅执行作图侧向量检索并返回可拼入 Prompt 的知识块（含固定头）；未启用 RAG、无命中或失败时返回空字符串。
+     *
+     * <p>忽略客户端 collection 覆盖；无用户名时仅公共库。优先改用
+     * {@link #retrieveKnowledgeBlockForUser(String, boolean, String)}。
+     */
+    public String retrieveKnowledgeBlockForImage(
+            String embeddingQueryText, Boolean useRag, String ragCollectionOverride) {
+        if (Boolean.FALSE.equals(useRag)) {
+            log.info("[作图RAG] 跳过检索：useRag=false（例如 studioSkillId=universal_master 关闭知识块）");
+            return "";
         }
+        if (ragCollectionOverride != null && !ragCollectionOverride.isBlank()) {
+            log.warn("忽略客户端 ragCollection 覆盖：{}", ragCollectionOverride.strip());
+        }
+        return retrieveKnowledgeBlockForUser(null, true, embeddingQueryText);
+    }
+
+    /** 计算作图检索集合：用户私有库（服务端命名）+ 可选公共库；永不采用客户端自定义名。 */
+    public List<String> collectionsForImage(String username, boolean usePublic) {
+        return collectionsForImageIgnoringClientOverride(username, usePublic, null);
+    }
+
+    public List<String> collectionsForImageIgnoringClientOverride(
+            String username, boolean usePublic, String clientOverrideIgnored) {
+        if (clientOverrideIgnored != null && !clientOverrideIgnored.isBlank()) {
+            log.warn("忽略客户端 ragCollection：{}", clientOverrideIgnored.strip());
+        }
+        List<String> out = new ArrayList<>();
+        if (username != null && !username.isBlank()) {
+            Optional<User> user = userRepository.findByUsername(username.strip());
+            if (user.isPresent()) {
+                for (KnowledgeBase base :
+                        knowledgeBaseRepository.findAllByUserIdAndPublicBaseFalseOrderByUpdatedAtDesc(
+                                user.get().getId())) {
+                    out.add(privateCollectionName(base.getId()));
+                }
+            }
+        }
+        if (usePublic) {
+            String pub = publicCollectionName();
+            if (pub != null) {
+                out.add(pub);
+            }
+        }
+        return out;
+    }
+
+    public String publicCollectionName() {
+        AppProperties.Rag cfg = appProperties.getRag();
         String def = cfg.getCollection() == null ? "" : cfg.getCollection().strip();
         return validCollectionName(def) ? def : null;
     }
 
+    public static String privateCollectionName(long baseId) {
+        return "uigpt_kb_private_" + baseId;
+    }
+
+    public String collectionNameForBase(KnowledgeBase base) {
+        if (base == null) {
+            return publicCollectionName();
+        }
+        if (base.isPublicBase()) {
+            return publicCollectionName();
+        }
+        return privateCollectionName(base.getId());
+    }
+
     /** 使用固定点 id 写入 Qdrant：payload 含可选 title、text、created_at（ISO-8601）。 */
     public void upsertKnowledgePoint(String pointId, String title, String text) {
+        String collection = publicCollectionName();
+        if (collection == null) {
+            throw new IllegalStateException("默认集合名无效，请检查 uigpt.rag.collection");
+        }
+        upsertKnowledgePoint(collection, pointId, title, text);
+    }
+
+    public void upsertKnowledgePoint(String collection, String pointId, String title, String text) {
         AppProperties.Rag cfg = appProperties.getRag();
         if (!cfg.isEnabled() || !isRagVectorPipelineReady(cfg)) {
             throw new IllegalStateException(ragSetupFailureMessage(cfg));
         }
-        String collection = cfg.getCollection() == null ? "" : cfg.getCollection().strip();
-        if (!validCollectionName(collection)) {
-            throw new IllegalStateException("默认集合名无效，请检查 uigpt.rag.collection");
+        if (collection == null || !validCollectionName(collection.strip())) {
+            throw new IllegalStateException("集合名无效");
         }
+        String col = collection.strip();
         if (pointId == null || pointId.isBlank()) {
             throw new IllegalArgumentException("pointId 不能为空");
         }
@@ -242,6 +309,7 @@ public class RagService {
         if (body.length() > 32000) {
             body = body.substring(0, 32000);
         }
+        ensureQdrantCollection(col);
         List<Float> vector = embedQuery(cfg, body);
         if (vector.isEmpty()) {
             throw new IllegalStateException("embedding 失败，无法写入向量库");
@@ -252,11 +320,19 @@ public class RagService {
         }
         payload.put("text", body);
         payload.put("created_at", Instant.now().toString());
-        putPoint(cfg, collection, pid, vector, payload);
+        putPoint(cfg, col, pid, vector, payload);
     }
 
     /** 按点 id 从 Qdrant 删除（幂等：不存在时网关可能仍返回 ok）。大批量时分批请求，避免单次 body 过大或网关限制。 */
     public void deleteKnowledgePoints(List<String> pointIds) {
+        String collection = publicCollectionName();
+        if (collection == null) {
+            throw new IllegalStateException("默认集合名无效，请检查 uigpt.rag.collection");
+        }
+        deleteKnowledgePoints(collection, pointIds);
+    }
+
+    public void deleteKnowledgePoints(String collection, List<String> pointIds) {
         if (pointIds == null || pointIds.isEmpty()) {
             return;
         }
@@ -264,10 +340,10 @@ public class RagService {
         if (!cfg.isEnabled() || !isRagVectorPipelineReady(cfg)) {
             throw new IllegalStateException(ragSetupFailureMessage(cfg));
         }
-        String collection = cfg.getCollection() == null ? "" : cfg.getCollection().strip();
-        if (!validCollectionName(collection)) {
-            throw new IllegalStateException("默认集合名无效，请检查 uigpt.rag.collection");
+        if (collection == null || !validCollectionName(collection.strip())) {
+            throw new IllegalStateException("集合名无效");
         }
+        String col = collection.strip();
         List<String> ids = new ArrayList<>();
         for (String id : pointIds) {
             if (id != null && !id.isBlank()) {
@@ -279,7 +355,7 @@ public class RagService {
         }
         String qRoot = normalizeRoot(cfg.getQdrantUrl());
         assertQdrantRootLooksReasonable(qRoot);
-        String enc = UriUtils.encodePathSegment(collection, StandardCharsets.UTF_8);
+        String enc = UriUtils.encodePathSegment(col, StandardCharsets.UTF_8);
         String url = qRoot + "/collections/" + enc + "/points/delete?wait=true";
         for (int i = 0; i < ids.size(); i += QDRANT_DELETE_POINTS_CHUNK) {
             int end = Math.min(i + QDRANT_DELETE_POINTS_CHUNK, ids.size());
@@ -322,24 +398,33 @@ public class RagService {
      * 由 {@link top.uigpt.config.RagStartupDiagnostics} 在启动时调用。
      */
     public void ensureDefaultQdrantCollection() {
+        String collection = publicCollectionName();
+        if (collection == null) {
+            log.warn("跳过 Qdrant 自动建库：集合名非法 {}", appProperties.getRag().getCollection());
+            return;
+        }
+        ensureQdrantCollection(collection);
+    }
+
+    public void ensureQdrantCollection(String collection) {
         AppProperties.Rag cfg = appProperties.getRag();
         if (!cfg.isEnabled() || !isRagVectorPipelineReady(cfg)) {
             return;
         }
-        String collection = cfg.getCollection() == null ? "" : cfg.getCollection().strip();
-        if (!validCollectionName(collection)) {
+        if (collection == null || !validCollectionName(collection.strip())) {
             log.warn("跳过 Qdrant 自动建库：集合名非法 {}", collection);
             return;
         }
+        String col = collection.strip();
         String qRoot = normalizeRoot(cfg.getQdrantUrl());
         assertQdrantRootLooksReasonable(qRoot);
-        String enc = UriUtils.encodePathSegment(collection, StandardCharsets.UTF_8);
+        String enc = UriUtils.encodePathSegment(col, StandardCharsets.UTF_8);
         String url = qRoot + "/collections/" + enc;
         try {
             withQdrantAuthForHeaders(ragRestClient.get().uri(url), cfg).retrieve().toBodilessEntity();
-            log.info("Qdrant 集合已存在: {}", collection);
+            log.info("Qdrant 集合已存在: {}", col);
         } catch (HttpClientErrorException.NotFound e) {
-            createQdrantCollectionIfMissing(cfg, qRoot, enc, collection);
+            createQdrantCollectionIfMissing(cfg, qRoot, enc, col);
         } catch (HttpClientErrorException.Unauthorized e) {
             log.warn("无法检查 Qdrant 集合（401），跳过自动建库: {}", e.getMessage());
         } catch (Exception e) {
@@ -533,11 +618,7 @@ public class RagService {
     private String resolveCollectionName(ChatRequest request, AppProperties.Rag cfg) {
         String fromReq = request.getRagCollection();
         if (fromReq != null && !fromReq.isBlank()) {
-            String s = fromReq.strip();
-            if (validCollectionName(s)) {
-                return s;
-            }
-            log.warn("忽略非法 ragCollection: {}", s);
+            log.warn("忽略客户端 ragCollection（对话）：{}", fromReq.strip());
         }
         String def = cfg.getCollection() == null ? "" : cfg.getCollection().strip();
         return validCollectionName(def) ? def : null;
@@ -608,6 +689,27 @@ public class RagService {
             }
         }
         return out;
+    }
+
+    private List<ScoredChunk> searchMany(
+            AppProperties.Rag cfg, List<String> collections, List<Float> vector) {
+        List<ScoredChunk> all = new ArrayList<>();
+        for (String collection : collections) {
+            if (collection == null || collection.isBlank()) {
+                continue;
+            }
+            try {
+                all.addAll(search(cfg, collection.strip(), vector));
+            } catch (Exception e) {
+                log.warn("Qdrant 集合 {} 检索失败: {}", collection, e.getMessage());
+            }
+        }
+        all.sort(Comparator.comparingDouble(ScoredChunk::score).reversed());
+        int topK = Math.max(1, Math.min(32, cfg.getTopK()));
+        if (all.size() <= topK) {
+            return all;
+        }
+        return new ArrayList<>(all.subList(0, topK));
     }
 
     private List<ScoredChunk> search(AppProperties.Rag cfg, String collection, List<Float> vector) {

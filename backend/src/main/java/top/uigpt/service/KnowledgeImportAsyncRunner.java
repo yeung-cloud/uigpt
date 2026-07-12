@@ -21,8 +21,16 @@ public class KnowledgeImportAsyncRunner {
 
     @Async(AsyncConfig.KNOWLEDGE_IMPORT_EXECUTOR)
     public CompletableFuture<Integer> importFilesAsync(MultipartFile[] files) {
+        return importFilesAsync(0L, files);
+    }
+
+    @Async(AsyncConfig.KNOWLEDGE_IMPORT_EXECUTOR)
+    public CompletableFuture<Integer> importFilesAsync(long baseId, MultipartFile[] files) {
         try {
-            int n = knowledgeDocumentService.importFiles(files);
+            int n =
+                    baseId > 0
+                            ? knowledgeDocumentService.importFilesIntoBase(baseId, files)
+                            : knowledgeDocumentService.importFiles(files);
             return CompletableFuture.completedFuture(n);
         } catch (RuntimeException e) {
             log.warn("知识库异步导入失败: {}", e.getMessage());

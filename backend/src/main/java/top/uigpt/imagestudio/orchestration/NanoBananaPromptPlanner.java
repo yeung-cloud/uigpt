@@ -8,6 +8,7 @@ import top.uigpt.imagestudio.orchestration.model.FinalImagePrompt;
 import top.uigpt.imagestudio.orchestration.model.IntentArtifact;
 import top.uigpt.imagestudio.orchestration.model.NanobananaPromptBuildInput;
 import top.uigpt.imagestudio.orchestration.model.RagContextBlock;
+import top.uigpt.security.SecurityUtils;
 import top.uigpt.service.RagService;
 
 /**
@@ -30,16 +31,19 @@ public class NanoBananaPromptPlanner {
                 ragQueryExtractor.resolveRagEmbeddingQuery(
                         intent.rawJson(), in.rawUserPromptForRag(), in.mergedForModel(), in.studioSkillId());
         boolean ragOn = ImageStudioSkillIds.ragKnowledgeBlockEnabled(in.studioSkillId());
-        String ragCollectionArg = ragOn ? in.ragCollectionOverride() : null;
+        String username = SecurityUtils.currentUsernameOrNull();
+        if (ragOn && in.ragCollectionOverride() != null && !in.ragCollectionOverride().isBlank()) {
+            log.warn("忽略客户端 ragCollection 覆盖：{}", in.ragCollectionOverride().strip());
+        }
         String ragBlock =
-                ragService.retrieveKnowledgeBlockForImage(ragQuery, ragOn, ragCollectionArg);
+                ragOn ? ragService.retrieveKnowledgeBlockForUser(username, true, ragQuery) : "";
         String safeBlock = ragBlock == null ? "" : ragBlock;
         int qLen = ragQuery == null ? 0 : ragQuery.length();
         log.info(
-                "[NanoBananaPlanner] 作图RAG阶段 studioSkillId={} ragOn={} ragCollectionOverride={} ragQueryLen={} ragBlockLen={} injected={}",
+                "[NanoBananaPlanner] 作图RAG阶段 studioSkillId={} ragOn={} username={} ragQueryLen={} ragBlockLen={} injected={}",
                 in.studioSkillId(),
                 ragOn,
-                ragCollectionArg,
+                username,
                 qLen,
                 safeBlock.length(),
                 !safeBlock.isBlank());

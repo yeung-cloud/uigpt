@@ -8,6 +8,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import top.uigpt.dto.RagImportTaskAcceptedResponse;
 import top.uigpt.dto.RagImportTaskStatusResponse;
+import top.uigpt.entity.KnowledgeBase;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -24,29 +25,62 @@ import java.util.concurrent.ConcurrentHashMap;
 public class KnowledgeImportJobService {
 
     private final KnowledgeImportAsyncRunner asyncRunner;
+    private final KnowledgeBaseService knowledgeBaseService;
+    private final AdminAuthorizationService adminAuthorizationService;
 
     private final ConcurrentHashMap<String, TaskSnapshot> tasks = new ConcurrentHashMap<>();
+
+    /** 管理员公共库导入（兼容旧入口）。 */
+    public RagImportTaskAcceptedResponse submit(MultipartFile[] materialized) {
+        String username = top.uigpt.security.SecurityUtils.currentUsernameOrNull();
+        if (username == null || username.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "未登录");
+        }
+        KnowledgeBase pub = knowledgeBaseService.ensurePublicBase();
+        return submit(username, pub.getId(), materialized);
+    }
 
     /**
      * 提交已物化（字节已在请求线程读完）的 multipart 副本；立即返回 taskId。
      */
-    public RagImportTaskAcceptedResponse submit(MultipartFile[] materialized) {
+    public RagImportTaskAcceptedResponse submit(String username, long baseId, MultipartFile[] materialized) {
+        knowledgeBaseService.requireWritableBase(username, baseId);
         String taskId = UUID.randomUUID().toString();
-        TaskSnapshot snap = new TaskSnapshot(taskId, Instant.now());
+        TaskSnapshot snap = new TaskSnapshot(taskId, Instant.now(), username.strip(), baseId);
         snap.status = "RUNNING";
         tasks.put(taskId, snap);
-        CompletableFuture<Integer> fut = asyncRunner.importFilesAsync(materialized);
+        CompletableFuture<Integer> fut = asyncRunner.importFilesAsync(baseId, materialized);
         fut.whenComplete((n, ex) -> finalizeSnapshot(taskId, n, ex));
         return new RagImportTaskAcceptedResponse(taskId, "RUNNING");
     }
 
     public RagImportTaskStatusResponse getStatus(String taskId) {
+        String username = top.uigpt.security.SecurityUtils.currentUsernameOrNull();
+        if (username == null || username.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "未登录");
+        }
+        return getStatus(username, taskId);
+    }
+
+    public RagImportTaskStatusResponse getStatus(String username, String taskId) {
         if (taskId == null || taskId.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "taskId 无效");
         }
         TaskSnapshot s = tasks.get(taskId.strip());
         if (s == null) {
-            throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "任务不存在或已过期");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在或已过期");
+        }
+        if (!s.ownerUsername.equalsIgnoreCase(username.strip())
+                && !adminAuthorizationService.isSuperAdmin(username)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在或已过期");
+        }
+        // 非所有者的超管仅可查看公共库任务
+        if (!s.ownerUsername.equalsIgnoreCase(username.strip())
+                && adminAuthorizationService.isSuperAdmin(username)) {
+            KnowledgeBase base = knowledgeBaseService.getRequired(s.baseId);
+            if (!base.isPublicBase()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在或已过期");
+            }
         }
         return RagImportTaskStatusResponse.builder()
                 .taskId(s.taskId)
@@ -97,14 +131,18 @@ public class KnowledgeImportJobService {
     private static final class TaskSnapshot {
         final String taskId;
         final Instant submittedAt;
+        final String ownerUsername;
+        final long baseId;
         volatile String status;
         volatile int imported;
         volatile String error;
         volatile Instant finishedAt;
 
-        TaskSnapshot(String taskId, Instant submittedAt) {
+        TaskSnapshot(String taskId, Instant submittedAt, String ownerUsername, long baseId) {
             this.taskId = taskId;
             this.submittedAt = submittedAt;
+            this.ownerUsername = ownerUsername;
+            this.baseId = baseId;
         }
     }
 }

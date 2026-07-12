@@ -115,9 +115,11 @@ public class KnowledgeDocumentService {
         if (text == null || text.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "正文不能为空");
         }
+        KnowledgeBase base = knowledgeBaseService.getRequired(baseId);
+        String collection = ragService.collectionNameForBase(base);
         String id = UUID.randomUUID().toString();
         try {
-            ragService.upsertKnowledgePoint(id, title, text);
+            ragService.upsertKnowledgePoint(collection, id, title, text);
         } catch (IllegalArgumentException | IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -132,7 +134,7 @@ public class KnowledgeDocumentService {
         } catch (Exception e) {
             log.warn("知识库 MySQL 保存失败，尝试删除 Qdrant pointId={}", id, e);
             try {
-                ragService.deleteKnowledgePoints(List.of(id));
+                ragService.deleteKnowledgePoints(collection, List.of(id));
             } catch (Exception ex) {
                 log.warn("回滚 Qdrant 失败 pointId={}", id, ex);
             }
@@ -152,8 +154,9 @@ public class KnowledgeDocumentService {
         if (!pub.getId().equals(doc.getKnowledgeBaseId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在");
         }
+        String collection = ragService.collectionNameForBase(pub);
         try {
-            ragService.deleteKnowledgePoints(List.of(pid));
+            ragService.deleteKnowledgePoints(collection, List.of(pid));
         } catch (IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -168,8 +171,10 @@ public class KnowledgeDocumentService {
                 repository
                         .findByPointIdAndKnowledgeBaseId(pid, baseId)
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "条目不存在"));
+        KnowledgeBase base = knowledgeBaseService.getRequired(baseId);
+        String collection = ragService.collectionNameForBase(base);
         try {
-            ragService.deleteKnowledgePoints(List.of(pid));
+            ragService.deleteKnowledgePoints(collection, List.of(pid));
         } catch (IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -224,8 +229,10 @@ public class KnowledgeDocumentService {
         if (toRemove.isEmpty()) {
             return RagDocumentBatchDeleteResponse.builder().deleted(0).notFound(notFound).build();
         }
+        KnowledgeBase base = knowledgeBaseService.getRequired(baseId);
+        String collection = ragService.collectionNameForBase(base);
         try {
-            ragService.deleteKnowledgePoints(toRemove);
+            ragService.deleteKnowledgePoints(collection, toRemove);
         } catch (IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -233,11 +240,12 @@ public class KnowledgeDocumentService {
         return RagDocumentBatchDeleteResponse.builder().deleted(toRemove.size()).notFound(notFound).build();
     }
 
-    /** 兼容旧接口：每条创建 MySQL + Qdrant。 */
+    /** 兼容旧接口：每条创建 MySQL + Qdrant（公共库）。 */
     public int batchFromPlainTexts(List<String> texts) {
         if (texts == null || texts.isEmpty()) {
             return 0;
         }
+        long baseId = knowledgeBaseService.ensurePublicBase().getId();
         int n = 0;
         for (String raw : texts) {
             if (raw == null) {
@@ -248,7 +256,7 @@ public class KnowledgeDocumentService {
                 continue;
             }
             try {
-                create(null, t);
+                createInBase(baseId, null, t);
                 n++;
             } catch (ResponseStatusException e) {
                 log.warn("批量写入跳过一条: {}", e.getReason());
@@ -258,9 +266,15 @@ public class KnowledgeDocumentService {
     }
 
     public int importFiles(MultipartFile[] files) {
+        long baseId = knowledgeBaseService.ensurePublicBase().getId();
+        return importFilesIntoBase(baseId, files);
+    }
+
+    public int importFilesIntoBase(long baseId, MultipartFile[] files) {
         if (files == null || files.length == 0) {
             return 0;
         }
+        knowledgeBaseService.getRequired(baseId);
         int fileCount = Math.min(files.length, MAX_FILES);
         int total = 0;
         for (int fi = 0; fi < fileCount && total < MAX_IMPORT_TOTAL; fi++) {
@@ -270,17 +284,19 @@ public class KnowledgeDocumentService {
             }
             String name = f.getOriginalFilename() != null ? f.getOriginalFilename() : "upload";
             String ext = extension(name).toLowerCase(Locale.ROOT);
+            if (!isAllowedTextImportExtension(ext)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "仅支持文本类资料：PDF、Word、TXT、Markdown、CSV（不支持图片）: " + name);
+            }
             int budget = MAX_IMPORT_TOTAL - total;
             int added;
             try {
                 if (".csv".equals(ext)) {
                     String raw = new String(f.getBytes(), StandardCharsets.UTF_8);
-                    added = importCsvContent(raw, budget);
+                    added = importCsvContent(baseId, raw, budget);
                 } else {
                     String plain = knowledgeDocumentTextExtractor.extractPlainText(f, ext);
-                    added =
-                            importPlainStructuredContent(
-                                    plain, basename(name), budget);
+                    added = importPlainStructuredContent(baseId, plain, basename(name), budget);
                 }
             } catch (ResponseStatusException e) {
                 throw e;
@@ -298,13 +314,20 @@ public class KnowledgeDocumentService {
         return total;
     }
 
-    private int importPlainStructuredContent(String text, String filenameStem, int budget) {
+    private static boolean isAllowedTextImportExtension(String ext) {
+        return switch (ext) {
+            case ".pdf", ".doc", ".docx", ".txt", ".md", ".markdown", ".csv" -> true;
+            default -> false;
+        };
+    }
+
+    private int importPlainStructuredContent(long baseId, String text, String filenameStem, int budget) {
         if (budget <= 0) {
             return 0;
         }
         String stem = filenameStem != null ? filenameStem.strip() : "";
         String title0 = stem.isEmpty() ? null : stem;
-        return createChunkedSlices(title0, text, budget);
+        return createChunkedSlices(baseId, title0, text, budget);
     }
 
     /**
@@ -313,7 +336,7 @@ public class KnowledgeDocumentService {
      * @param title 非空则写入首条 chunk 的标题，其余 chunk 标题为 null
      * @return 实际写入条数
      */
-    private int createChunkedSlices(String title, String content, int budget) {
+    private int createChunkedSlices(long baseId, String title, String content, int budget) {
         if (budget <= 0 || content == null) {
             return 0;
         }
@@ -338,13 +361,13 @@ public class KnowledgeDocumentService {
                 continue;
             }
             String t = (i == 0 && title != null && !title.isBlank()) ? title : null;
-            create(t, piece);
+            createInBase(baseId, t, piece);
             n++;
         }
         return n;
     }
 
-    private int importCsvContent(String text, int budget) {
+    private int importCsvContent(long baseId, String text, int budget) {
         if (budget <= 0) {
             return 0;
         }
@@ -381,7 +404,7 @@ public class KnowledgeDocumentService {
                         titleIdx >= 0 && titleIdx < cells.length
                                 ? blankToNull(cells[titleIdx].strip())
                                 : null;
-                n += createChunkedSlices(title, content, budget - n);
+                n += createChunkedSlices(baseId, title, content, budget - n);
                 if (n >= budget) {
                     break;
                 }
@@ -398,7 +421,7 @@ public class KnowledgeDocumentService {
             if (content.isEmpty()) {
                 continue;
             }
-            n += createChunkedSlices(null, content, budget - n);
+            n += createChunkedSlices(baseId, null, content, budget - n);
             if (n >= budget) {
                 break;
             }

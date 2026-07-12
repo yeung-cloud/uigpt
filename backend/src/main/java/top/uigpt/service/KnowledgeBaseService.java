@@ -38,6 +38,11 @@ public class KnowledgeBaseService {
     private final AdminAuthorizationService adminAuthorizationService;
     private final RagService ragService;
 
+    @Transactional(readOnly = true)
+    public KnowledgeBase getRequired(long baseId) {
+        return findBaseOrNotFound(baseId);
+    }
+
     /** 私有库：仅所有者可读可写。 */
     @Transactional(readOnly = true)
     public KnowledgeBase requireOwnedBase(String username, long baseId) {
@@ -167,8 +172,9 @@ public class KnowledgeBaseService {
         List<KnowledgeDocument> docs = knowledgeDocumentRepository.findAllByKnowledgeBaseId(base.getId());
         if (!docs.isEmpty()) {
             List<String> pointIds = docs.stream().map(KnowledgeDocument::getPointId).toList();
+            String collection = ragService.collectionNameForBase(base);
             try {
-                ragService.deleteKnowledgePoints(pointIds);
+                ragService.deleteKnowledgePoints(collection, pointIds);
             } catch (IllegalStateException e) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
             }
