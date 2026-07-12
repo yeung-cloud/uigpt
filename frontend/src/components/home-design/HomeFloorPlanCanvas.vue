@@ -180,6 +180,27 @@ function onPointerDown(e) {
   if (e.button === 2) {
     e.preventDefault()
     if (props.tool === 'select') {
+      const { x, y } = worldToCell(world.x, world.y)
+      const key = cellKey(x, y)
+      const hitCell = cells.value.find((c) => cellKey(c.x, c.y) === key)
+      const hitFurniture = furniture.value.find((f) => {
+        const fx = f.x ?? 0
+        const fy = f.y ?? 0
+        const fw = f.w ?? 1
+        const fh = f.h ?? 1
+        return world.x >= fx && world.x < fx + fw && world.y >= fy && world.y < fy + fh
+      })
+      if (hitCell && !selectedCellKeys.value.has(key)) {
+        selectedCellKeys.value = new Set([key])
+        selectedFurnitureIds.value = new Set()
+        emitSelection()
+      } else if (hitFurniture && !selectedFurnitureIds.value.has(hitFurniture.id)) {
+        selectedFurnitureIds.value = new Set([hitFurniture.id])
+        selectedCellKeys.value = new Set()
+        emitSelection()
+      } else if (!hitCell && !hitFurniture) {
+        // keep existing selection if right-click on empty; menu still opens
+      }
       contextMenu.open = true
       contextMenu.x = e.clientX
       contextMenu.y = e.clientY

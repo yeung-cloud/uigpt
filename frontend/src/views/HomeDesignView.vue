@@ -476,12 +476,17 @@ async function onDeleteFloor(floor) {
   const label = floor.name || `F${floor.sortOrder}`
   if (!window.confirm(`确定删除楼层「${label}」？该层全部房间与户型数据将一并删除。`)) return
   const wasActive = activeFloorId.value === floor.id
+  clearTimeout(saveTimer)
+  saveTimer = null
+  suppressLayoutWatch = true
   try {
     const { data } = await deleteHomeFloor(project.value.id, floor.id)
     project.value = data
     if (wasActive) {
       const next = [...(data.floors || [])].sort((a, b) => a.sortOrder - b.sortOrder)[0]
       activeFloorId.value = next?.id ?? null
+      const floorLayout = next?.layout
+      layoutLocal.value = normalizeLayout(floorLayout)
     }
     activeRoomId.value = null
     cellSelection.value = null
@@ -489,6 +494,10 @@ async function onDeleteFloor(floor) {
     showToast('楼层已删除')
   } catch (e) {
     error.value = getAxiosErrorMessage(e, '删除楼层失败')
+  } finally {
+    queueMicrotask(() => {
+      suppressLayoutWatch = false
+    })
   }
 }
 
