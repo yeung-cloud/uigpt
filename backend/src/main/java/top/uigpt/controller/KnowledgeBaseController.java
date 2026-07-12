@@ -19,6 +19,7 @@ import top.uigpt.dto.KnowledgeBaseCreateRequest;
 import top.uigpt.dto.KnowledgeBaseSummary;
 import top.uigpt.dto.RagDocumentBatchDeleteRequest;
 import top.uigpt.dto.RagDocumentBatchDeleteResponse;
+import top.uigpt.dto.RagDocumentDetailResponse;
 import top.uigpt.dto.RagDocumentPageResponse;
 import top.uigpt.dto.RagImportTaskAcceptedResponse;
 import top.uigpt.dto.RagImportTaskStatusResponse;
@@ -87,6 +88,12 @@ public class KnowledgeBaseController {
         String username = requireUser();
         knowledgeBaseService.requireWritableBase(username, baseId);
         return knowledgeImportJobService.getStatus(username, taskId);
+    }
+
+    @GetMapping("/{baseId}/documents/{pointId}")
+    public RagDocumentDetailResponse getDocument(
+            @PathVariable("baseId") long baseId, @PathVariable("pointId") String pointId) {
+        return knowledgeDocumentService.getByPointIdInBase(requireUser(), baseId, pointId);
     }
 
     @PostMapping("/{baseId}/documents/batch-delete")

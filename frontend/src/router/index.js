@@ -35,7 +35,7 @@ const router = createRouter({
           path: 'knowledge',
           name: 'knowledge',
           component: () => import('../views/KnowledgeBaseView.vue'),
-          meta: { requiresAuth: true, requiresSuperAdmin: true },
+          meta: { requiresAuth: true },
         },
         {
           path: 'prompts',

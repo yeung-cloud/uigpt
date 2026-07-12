@@ -4,20 +4,29 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useKnowledgeImportStore } from '../stores/knowledgeImport'
 import {
-  adminRagListDocuments,
-  adminRagGetDocument,
-  adminRagCreateDocument,
-  adminRagDeleteDocument,
-  adminRagBatchDeleteDocuments,
-} from '../api/ragAdmin'
+  listKnowledgeBases,
+  createKnowledgeBase,
+  deleteKnowledgeBase,
+  listKnowledgeDocuments,
+  getKnowledgeDocument,
+  deleteKnowledgeDocument,
+  batchDeleteKnowledgeDocuments,
+} from '../api/knowledgeBases'
+import { adminRagCreateDocument } from '../api/ragAdmin'
 import { getAxiosErrorMessage } from '../utils/httpError'
 
 const route = useRoute()
 const auth = useAuthStore()
 const kbImport = useKnowledgeImportStore()
+
 const loading = ref(false)
 const error = ref('')
 const toast = ref('')
+
+/** @type {import('vue').Ref<Array<{ id: number, name: string, description: string|null, publicBase: boolean }>>} */
+const bases = ref([])
+/** @type {import('vue').Ref<number|null>} */
+const activeBaseId = ref(null)
 
 const page = ref(0)
 const size = ref(15)
@@ -25,6 +34,11 @@ const size = ref(15)
 const rows = ref([])
 const totalPages = ref(0)
 const totalElements = ref(0)
+
+const createOpen = ref(false)
+const createName = ref('')
+const createDesc = ref('')
+const createSaving = ref(false)
 
 const addOpen = ref(false)
 const addTitle = ref('')
@@ -41,15 +55,20 @@ const importInputRef = ref(null)
 const deleteConfirmOpen = ref(false)
 /** @type {import('vue').Ref<{ id: string, title: string | null, preview: string } | null>} */
 const deleteTargetRow = ref(null)
-/** 非空时表示批量删除确认中（与 deleteTargetRow 互斥） */
 const deleteDialogBatchIds = ref([])
 const deleteCancelBtnRef = ref(null)
 const deleteSubmitting = ref(false)
 
-/** 跨页保留勾选，用于批量删除 */
+const deleteBaseOpen = ref(false)
+const deleteBaseSubmitting = ref(false)
+
 const selectedIds = ref([])
 
 const importBusy = computed(() => kbImport.busy)
+const activeBase = computed(() => bases.value.find((b) => b.id === activeBaseId.value) || null)
+const canManageDocs = computed(() => Boolean(activeBase.value))
+const canAddPlainText = computed(() => Boolean(activeBase.value?.publicBase && auth.isSuperAdmin))
+const canDeleteBase = computed(() => Boolean(activeBase.value && !activeBase.value.publicBase))
 
 const pageAllSelected = computed(() => {
   const ids = rows.value.map((r) => r.id)
@@ -63,7 +82,6 @@ const pageSomeSelected = computed(() => {
 })
 
 const selectedCount = computed(() => selectedIds.value.length)
-
 const canPrev = computed(() => page.value > 0)
 const canNext = computed(() => page.value < totalPages.value - 1)
 
@@ -73,17 +91,22 @@ watch(deleteConfirmOpen, (open) => {
 })
 
 function onDeleteDialogKeydown(e) {
-  if (!deleteConfirmOpen.value) return
-  if (e.key === 'Escape') {
+  if (e.key !== 'Escape') return
+  if (deleteConfirmOpen.value) {
     e.preventDefault()
     cancelDeleteDialog()
+    return
+  }
+  if (deleteBaseOpen.value) {
+    e.preventDefault()
+    cancelDeleteBase()
   }
 }
 
 onMounted(() => {
   window.addEventListener('keydown', onDeleteDialogKeydown)
   void auth.refreshMe().then(() => {
-    if (auth.isSuperAdmin) void loadList()
+    void loadBases()
   })
 })
 
@@ -92,22 +115,55 @@ onUnmounted(() => {
 })
 
 watch(
-  () => [kbImport.needsListRefresh, route.name],
-  async ([need, name]) => {
-    if (!need || name !== 'knowledge' || !auth.isSuperAdmin) return
-    page.value = 0
-    await loadList()
+  () => [kbImport.needsListRefresh, route.name, kbImport.refreshBaseId],
+  async ([need, name, baseId]) => {
+    if (!need || name !== 'knowledge') return
+    if (baseId != null && activeBaseId.value === baseId) {
+      page.value = 0
+      await loadDocs()
+    }
     kbImport.clearNeedsListRefresh()
   },
   { immediate: true },
 )
 
-async function loadList() {
-  if (!auth.isSuperAdmin) return
+async function loadBases() {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await adminRagListDocuments({ page: page.value, size: size.value })
+    const { data } = await listKnowledgeBases()
+    bases.value = Array.isArray(data) ? data : []
+  } catch (e) {
+    error.value = getAxiosErrorMessage(e)
+    bases.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function enterBase(base) {
+  activeBaseId.value = base.id
+  page.value = 0
+  clearRowSelection()
+  await loadDocs()
+}
+
+function backToBases() {
+  activeBaseId.value = null
+  rows.value = []
+  clearRowSelection()
+  void loadBases()
+}
+
+async function loadDocs() {
+  if (activeBaseId.value == null) return
+  loading.value = true
+  error.value = ''
+  try {
+    const { data } = await listKnowledgeDocuments(activeBaseId.value, {
+      page: page.value,
+      size: size.value,
+    })
     rows.value = data?.content ?? []
     totalPages.value = data?.totalPages ?? 0
     totalElements.value = data?.totalElements ?? 0
@@ -119,21 +175,51 @@ async function loadList() {
   }
 }
 
-function refresh() {
-  page.value = 0
-  void loadList()
-}
-
 function goPrev() {
   if (!canPrev.value) return
   page.value -= 1
-  void loadList()
+  void loadDocs()
 }
 
 function goNext() {
   if (!canNext.value) return
   page.value += 1
-  void loadList()
+  void loadDocs()
+}
+
+function openCreateBase() {
+  createName.value = ''
+  createDesc.value = ''
+  createOpen.value = true
+}
+
+function closeCreateBase() {
+  if (createSaving.value) return
+  createOpen.value = false
+}
+
+async function submitCreateBase() {
+  const name = String(createName.value ?? '').trim()
+  if (!name) {
+    error.value = '请填写知识库名称'
+    return
+  }
+  createSaving.value = true
+  error.value = ''
+  try {
+    const desc = String(createDesc.value ?? '').trim()
+    await createKnowledgeBase({ name, ...(desc ? { description: desc } : {}) })
+    toast.value = '已创建私有知识库'
+    createOpen.value = false
+    await loadBases()
+    setTimeout(() => {
+      toast.value = ''
+    }, 3000)
+  } catch (e) {
+    error.value = getAxiosErrorMessage(e)
+  } finally {
+    createSaving.value = false
+  }
 }
 
 function openAdd() {
@@ -153,18 +239,16 @@ async function submitAdd() {
     error.value = '请输入正文'
     return
   }
+  if (!canAddPlainText.value) return
   addSaving.value = true
   error.value = ''
   try {
     const title = String(addTitle.value ?? '').trim()
-    await adminRagCreateDocument({
-      text,
-      ...(title ? { title } : {}),
-    })
+    await adminRagCreateDocument({ text, ...(title ? { title } : {}) })
     toast.value = '已保存并写入向量库'
     addOpen.value = false
     page.value = 0
-    await loadList()
+    await loadDocs()
     setTimeout(() => {
       toast.value = ''
     }, 3000)
@@ -176,12 +260,13 @@ async function submitAdd() {
 }
 
 async function openPreview(row) {
+  if (activeBaseId.value == null) return
   previewOpen.value = true
   previewDoc.value = null
   previewLoading.value = true
   error.value = ''
   try {
-    const { data } = await adminRagGetDocument(row.id)
+    const { data } = await getKnowledgeDocument(activeBaseId.value, row.id)
     previewDoc.value = data
   } catch (e) {
     error.value = getAxiosErrorMessage(e)
@@ -217,13 +302,14 @@ function cancelDeleteDialog() {
 }
 
 async function confirmDeleteKnowledge() {
-  if (!deleteConfirmOpen.value || deleteSubmitting.value) return
+  if (!deleteConfirmOpen.value || deleteSubmitting.value || activeBaseId.value == null) return
+  const baseId = activeBaseId.value
   const batchIds = deleteDialogBatchIds.value
   if (batchIds.length) {
     deleteSubmitting.value = true
     error.value = ''
     try {
-      const { data } = await adminRagBatchDeleteDocuments(batchIds)
+      const { data } = await batchDeleteKnowledgeDocuments(baseId, batchIds)
       const n = data?.deleted ?? 0
       const miss = Array.isArray(data?.notFound) ? data.notFound.length : 0
       let msg = `已删除 ${n} 条`
@@ -232,7 +318,7 @@ async function confirmDeleteKnowledge() {
       deleteConfirmOpen.value = false
       deleteDialogBatchIds.value = []
       clearRowSelection()
-      await loadList()
+      await loadDocs()
       setTimeout(() => {
         toast.value = ''
       }, 3500)
@@ -248,12 +334,12 @@ async function confirmDeleteKnowledge() {
   deleteSubmitting.value = true
   error.value = ''
   try {
-    await adminRagDeleteDocument(row.id)
+    await deleteKnowledgeDocument(baseId, row.id)
     toast.value = '已删除'
     deleteConfirmOpen.value = false
     deleteTargetRow.value = null
     selectedIds.value = selectedIds.value.filter((id) => id !== row.id)
-    await loadList()
+    await loadDocs()
     setTimeout(() => {
       toast.value = ''
     }, 2500)
@@ -264,6 +350,36 @@ async function confirmDeleteKnowledge() {
   }
 }
 
+function openDeleteBase() {
+  if (!canDeleteBase.value) return
+  deleteBaseOpen.value = true
+}
+
+function cancelDeleteBase() {
+  if (deleteBaseSubmitting.value) return
+  deleteBaseOpen.value = false
+}
+
+async function confirmDeleteBase() {
+  if (!canDeleteBase.value || activeBaseId.value == null || deleteBaseSubmitting.value) return
+  deleteBaseSubmitting.value = true
+  error.value = ''
+  try {
+    await deleteKnowledgeBase(activeBaseId.value)
+    toast.value = '已删除知识库'
+    deleteBaseOpen.value = false
+    activeBaseId.value = null
+    await loadBases()
+    setTimeout(() => {
+      toast.value = ''
+    }, 3000)
+  } catch (e) {
+    error.value = getAxiosErrorMessage(e)
+  } finally {
+    deleteBaseSubmitting.value = false
+  }
+}
+
 function triggerImport() {
   importInputRef.value?.click()
 }
@@ -271,11 +387,11 @@ function triggerImport() {
 async function onImportPick(e) {
   const input = e.target
   const files = input?.files
-  if (!files?.length) return
+  if (!files?.length || activeBaseId.value == null) return
   const arr = Array.from(files)
   input.value = ''
   error.value = ''
-  void kbImport.runImport(arr)
+  void kbImport.runImport(activeBaseId.value, arr)
 }
 
 function isRowSelected(id) {
@@ -295,11 +411,8 @@ function toggleSelectPage() {
   if (!ids.length) return
   const allOn = ids.every((id) => selectedIds.value.includes(id))
   const set = new Set(selectedIds.value)
-  if (allOn) {
-    ids.forEach((id) => set.delete(id))
-  } else {
-    ids.forEach((id) => set.add(id))
-  }
+  if (allOn) ids.forEach((id) => set.delete(id))
+  else ids.forEach((id) => set.add(id))
   selectedIds.value = [...set]
 }
 
@@ -318,27 +431,69 @@ function displayTitle(row) {
   <div class="kb">
     <header class="kb-head">
       <h1 class="kb-title">知识库</h1>
+      <p class="kb-sub">
+        私有库仅自己可见；公共库由超级管理员维护。作图检索会自动使用你的全部私有库。
+      </p>
     </header>
 
     <p v-if="toast" class="kb-toast" role="status">{{ toast }}</p>
+    <p v-if="kbImport.flashMessage" class="kb-toast" role="status">{{ kbImport.flashMessage }}</p>
     <p v-if="error" class="kb-msg kb-msg--err">{{ error }}</p>
 
-    <template v-if="auth.isSuperAdmin">
+    <!-- 库列表 -->
+    <template v-if="activeBaseId == null">
       <div class="kb-toolbar">
         <div class="kb-toolbar-left">
-          <button type="button" class="kb-btn kb-btn--primary" @click="openAdd">新增</button>
-          <button type="button" class="kb-btn" :disabled="importBusy" @click="triggerImport">
-            {{ importBusy ? '导入中…' : '导入' }}
+          <button type="button" class="kb-btn kb-btn--primary" @click="openCreateBase">新建私有库</button>
+          <button type="button" class="kb-btn" :disabled="loading" @click="loadBases">刷新</button>
+        </div>
+        <div class="kb-toolbar-meta">共 <strong>{{ bases.length }}</strong> 个库</div>
+      </div>
+
+      <div v-if="loading" class="kb-loading">加载中…</div>
+      <div v-else class="kb-base-grid">
+        <button
+          v-for="base in bases"
+          :key="base.id"
+          type="button"
+          class="kb-base-card"
+          @click="enterBase(base)"
+        >
+          <span class="kb-base-name">{{ base.name }}</span>
+          <span class="kb-base-badge">{{ base.publicBase ? '公共' : '私有' }}</span>
+          <span class="kb-base-desc">{{ base.description || '暂无说明' }}</span>
+        </button>
+        <p v-if="!bases.length" class="kb-empty-inline">暂无知识库，请先新建私有库。</p>
+      </div>
+    </template>
+
+    <!-- 文档管理 -->
+    <template v-else>
+      <div class="kb-toolbar">
+        <div class="kb-toolbar-left">
+          <button type="button" class="kb-btn" @click="backToBases">返回库列表</button>
+          <span class="kb-active-name">{{ activeBase?.name || '知识库' }}</span>
+          <span class="kb-base-badge">{{ activeBase?.publicBase ? '公共' : '私有' }}</span>
+          <button
+            v-if="canAddPlainText"
+            type="button"
+            class="kb-btn kb-btn--primary"
+            @click="openAdd"
+          >
+            新增
+          </button>
+          <button type="button" class="kb-btn" :disabled="importBusy || !canManageDocs" @click="triggerImport">
+            {{ importBusy ? '导入中…' : '导入文本' }}
           </button>
           <input
             ref="importInputRef"
             type="file"
             class="kb-file-input"
-            accept=".txt,.md,.csv,.pdf,.doc,.docx,.xls,.xlsx,.json,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/json"
+            accept=".txt,.md,.markdown,.csv,.pdf,.doc,.docx,text/plain,text/markdown,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword"
             multiple
             @change="onImportPick"
           />
-          <button type="button" class="kb-btn" :disabled="loading" @click="loadList">刷新</button>
+          <button type="button" class="kb-btn" :disabled="loading" @click="loadDocs">刷新</button>
           <button
             type="button"
             class="kb-btn kb-btn-danger"
@@ -349,6 +504,15 @@ function displayTitle(row) {
           </button>
           <button type="button" class="kb-btn kb-btn-muted" :disabled="!selectedCount" @click="clearRowSelection">
             清除勾选
+          </button>
+          <button
+            v-if="canDeleteBase"
+            type="button"
+            class="kb-btn kb-btn-danger"
+            :disabled="deleteBaseSubmitting"
+            @click="openDeleteBase"
+          >
+            删除此库
           </button>
         </div>
         <div class="kb-toolbar-meta">
@@ -397,7 +561,7 @@ function displayTitle(row) {
               </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="5" class="kb-empty">暂无条目，请点击「新增」或「导入」。</td>
+              <td colspan="5" class="kb-empty">暂无条目，请点击「导入文本」上传 PDF / Word / TXT / Markdown / CSV。</td>
             </tr>
           </tbody>
         </table>
@@ -410,17 +574,22 @@ function displayTitle(row) {
       </div>
     </template>
 
-    <template v-else>
-      <section class="kb-panel kb-panel--muted">
-        <p class="kb-muted">
-          当前账号无超级管理员权限（需
-          <code class="kb-code">users.privilege = 2</code>
-          ）。仅超级管理员可管理知识库。
-        </p>
-      </section>
-    </template>
+    <div v-if="createOpen" class="kb-modal-backdrop" @click.self="closeCreateBase">
+      <div class="kb-modal" role="dialog" aria-modal="true" aria-labelledby="kb-create-h">
+        <h2 id="kb-create-h" class="kb-modal-title">新建私有知识库</h2>
+        <label class="kb-label">名称</label>
+        <input v-model="createName" type="text" class="kb-input" maxlength="128" placeholder="例如：我家装修资料" />
+        <label class="kb-label">说明（可选）</label>
+        <textarea v-model="createDesc" class="kb-textarea" rows="4" maxlength="1000" placeholder="简要说明用途…" />
+        <div class="kb-modal-actions">
+          <button type="button" class="kb-btn" @click="closeCreateBase">取消</button>
+          <button type="button" class="kb-btn kb-btn--primary" :disabled="createSaving" @click="submitCreateBase">
+            {{ createSaving ? '创建中…' : '创建' }}
+          </button>
+        </div>
+      </div>
+    </div>
 
-    <!-- 新增 -->
     <div v-if="addOpen" class="kb-modal-backdrop" @click.self="closeAdd">
       <div class="kb-modal" role="dialog" aria-modal="true" aria-labelledby="kb-add-h">
         <h2 id="kb-add-h" class="kb-modal-title">新增知识</h2>
@@ -437,7 +606,6 @@ function displayTitle(row) {
       </div>
     </div>
 
-    <!-- 预览 -->
     <div v-if="previewOpen" class="kb-modal-backdrop" @click.self="closePreview">
       <div class="kb-modal kb-modal--wide" role="dialog" aria-modal="true" aria-labelledby="kb-prev-h">
         <h2 id="kb-prev-h" class="kb-modal-title">预览</h2>
@@ -479,9 +647,7 @@ function displayTitle(row) {
               </p>
               <p v-else id="kb-del-desc" class="prm-del-desc">
                 将从列表与向量库中永久移除
-                <strong class="kb-del-em">{{
-                  deleteTargetRow ? displayTitle(deleteTargetRow) : '—'
-                }}</strong>
+                <strong class="kb-del-em">{{ deleteTargetRow ? displayTitle(deleteTargetRow) : '—' }}</strong>
                 （{{ deleteTargetRow?.id || '—' }}）。请确认是否继续。
               </p>
               <div class="prm-del-actions">
@@ -501,6 +667,37 @@ function displayTitle(row) {
                   @click="confirmDeleteKnowledge"
                 >
                   {{ deleteSubmitting ? '删除中…' : '确认删除' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <Teleport to="body">
+      <Transition name="prm-del">
+        <div
+          v-if="deleteBaseOpen"
+          class="prm-del-shell"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kb-del-base-title"
+          aria-describedby="kb-del-base-desc"
+        >
+          <div class="prm-del-backdrop" @click="cancelDeleteBase" />
+          <div class="prm-del-center">
+            <div class="prm-del-panel" @click.stop>
+              <h2 id="kb-del-base-title" class="prm-del-title">删除私有知识库</h2>
+              <p id="kb-del-base-desc" class="prm-del-desc">
+                将删除「{{ activeBase?.name || '—' }}」及其全部文档与向量数据，不可撤销。
+              </p>
+              <div class="prm-del-actions">
+                <button type="button" class="prm-del-btn prm-del-btn--ghost" :disabled="deleteBaseSubmitting" @click="cancelDeleteBase">
+                  取消
+                </button>
+                <button type="button" class="prm-del-btn prm-del-btn--danger" :disabled="deleteBaseSubmitting" @click="confirmDeleteBase">
+                  {{ deleteBaseSubmitting ? '删除中…' : '确认删除' }}
                 </button>
               </div>
             </div>
@@ -1029,4 +1226,74 @@ function displayTitle(row) {
     width: 100%;
   }
 }
+
+.kb-sub {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--chat-muted, #9aa3b2);
+  max-width: 52rem;
+}
+
+.kb-base-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.kb-base-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--chat-border-strong, #ffffff1a);
+  background: var(--chat-panel, #242424);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.kb-base-card:hover {
+  border-color: color-mix(in srgb, var(--accent, #5ee1d5) 40%, transparent);
+  background: color-mix(in srgb, var(--chat-panel, #242424) 88%, #fff);
+}
+
+.kb-base-name {
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--chat-fg-strong, #e8ecf5);
+}
+
+.kb-base-badge {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent, #5ee1d5);
+  border: 1px solid color-mix(in srgb, var(--accent, #5ee1d5) 35%, transparent);
+}
+
+.kb-base-desc {
+  font-size: 0.8125rem;
+  color: var(--chat-muted, #9aa3b2);
+  line-height: 1.45;
+}
+
+.kb-empty-inline {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+  color: var(--chat-muted, #9aa3b2);
+  font-size: 0.875rem;
+}
+
+.kb-active-name {
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--chat-fg-strong, #e8ecf5);
+}
+
 </style>

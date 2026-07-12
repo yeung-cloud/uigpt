@@ -95,9 +95,7 @@ const items = computed(() => {
     chatEntry,
     { to: '/image-gen', label: '图片生成', sub: '创作台', icon: '▢', public: true },
     { to: '/studio-works', label: '作品库', sub: '图片台', icon: '▣', requiresAuth: true },
-    ...(auth.isSuperAdmin
-      ? [{ to: '/knowledge', label: '知识库', sub: '接入', icon: '📚', requiresAuth: true }]
-      : []),
+    { to: '/knowledge', label: '知识库', sub: '接入', icon: '📚', requiresAuth: true },
     { to: '/prompts', label: '提示词', sub: '收藏', icon: '✦', requiresAuth: true },
     { to: '/skill-plaza', label: '技能广场', sub: '分发', icon: '◆', requiresAuth: true },
   ]

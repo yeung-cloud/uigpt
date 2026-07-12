@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 知识库菜单升级为库列表与文档管理
+
+- 变更摘要：所有已登录用户可进入知识库；页面改为「库列表 → 文档管理」两级；私有库可创建、导入文本、删除；超级管理员仍可见并管理公共库。
+- 影响文件：`frontend/src/router/index.js`、`frontend/src/layouts/ModuleLayout.vue`、`frontend/src/views/KnowledgeBaseView.vue`、`frontend/src/api/knowledgeBases.js`、`frontend/src/stores/knowledgeImport.js`、`KnowledgeBaseController.java`、`docs/setup.md`
+- 影响：`/knowledge` 不再要求超级管理员；导入轮询走 `/api/knowledge-bases/{baseId}/…`；不触碰 `frontend/package-lock.json`。
+- 验证：`cd frontend && npm run build` 通过；`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -DskipTests compile` 通过。
+
 ### 2026-07-12 - RAG 绑定公共库与用户私有库
 
 - 变更摘要：新增 `/api/knowledge-bases`；导入任务绑定 `owner + baseId`；私有库写入 `uigpt_kb_private_{id}`；作图检索自动合并当前用户私有库与可选公共库，并忽略客户端自定义 Qdrant collection。
