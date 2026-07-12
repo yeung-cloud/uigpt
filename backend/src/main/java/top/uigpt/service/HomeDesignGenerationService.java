@@ -161,6 +161,16 @@ public class HomeDesignGenerationService {
         return toDto(job, items);
     }
 
+    @Transactional(readOnly = true)
+    public HomeDesignGenerationJobDto getLatestActiveJob(String username, long projectId) {
+        projectService.requireProject(username, projectId);
+        return jobRepository
+                .findFirstByProjectIdAndStatusInOrderByCreatedAtDesc(
+                        projectId, List.of("QUEUED", "RUNNING"))
+                .map(job -> toDto(job, itemRepository.findAllByJobIdOrderByIdAsc(job.getId())))
+                .orElse(null);
+    }
+
     @Transactional
     public HomeDesignGenerationJobDto cancelGeneration(String username, long projectId, long jobId) {
         User user = requireUser(username);

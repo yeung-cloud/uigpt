@@ -10,5 +10,8 @@ public interface HomeDesignGenerationJobRepository extends JpaRepository<HomeDes
 
     List<HomeDesignGenerationJob> findAllByProjectIdOrderByCreatedAtDesc(Long projectId);
 
+    Optional<HomeDesignGenerationJob> findFirstByProjectIdAndStatusInOrderByCreatedAtDesc(
+            Long projectId, List<String> statuses);
+
     Optional<HomeDesignGenerationJob> findByIdAndProjectId(Long id, Long projectId);
 }

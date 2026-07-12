@@ -51,6 +51,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-13 - 全屋鸟瞰结构、任务恢复与画布操作优化
+
+- 变更摘要：鸟瞰/房间效果图提示词新增逐行格子蓝图，明确未涂格不可补成房间、格子边界即墙体（门位除外）；新增运行中任务恢复接口，页面刷新后继续显示每张图进度；画布工具增加「涂大门」，画布固定高度并由整页滚动承载生成结果。
+- 超时：APIYi 文生图/图像编辑读超时默认从 100 秒调至 240 秒，可用 `APIYI_GENERATION_READ_TIMEOUT_SECONDS` 覆盖；网络/读超时会写入后端日志，4xx、积分、对象存储与空结果仍按各自原因处理。
+- 影响文件：`HomeDesignPromptBuilder.java`、`HomeDesignGenerationService.java`、`HomeDesignController.java`、`HomeDesignGenerationJobRepository.java`、`ApiYiImageService.java`、`WebConfig.java`、`application.yml`、`frontend/src/{api,views,components}/home-design/*`、相关单测。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignGenerationServiceTest,HomeDesignPromptBuilderTest test` → 8 tests passed；`cd frontend && npm run build` 通过。
+
 ### 2026-07-12 - 更新腾讯云 TCR 镜像地址说明
 
 - 变更摘要：容器构建与发布文档统一使用 `krccr.ccs.tencentyun.com/uigpt/frontend`、`krccr.ccs.tencentyun.com/uigpt/backend`，示例标签为 `v4.2`。

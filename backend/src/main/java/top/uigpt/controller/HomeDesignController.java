@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -145,6 +146,13 @@ public class HomeDesignController {
     public HomeDesignGenerationJobDto getGenerationJob(
             @PathVariable long projectId, @PathVariable long jobId) {
         return generationService.getJob(requireUser(), projectId, jobId);
+    }
+
+    @GetMapping("/projects/{projectId}/generation-jobs/active")
+    public ResponseEntity<HomeDesignGenerationJobDto> getLatestActiveGenerationJob(
+            @PathVariable long projectId) {
+        HomeDesignGenerationJobDto job = generationService.getLatestActiveJob(requireUser(), projectId);
+        return job == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(job);
     }
 
     @PostMapping("/projects/{projectId}/generation-jobs/{jobId}/cancel")

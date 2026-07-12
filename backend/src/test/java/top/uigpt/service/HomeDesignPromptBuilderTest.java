@@ -96,6 +96,7 @@ class HomeDesignPromptBuilderTest {
         String prompt = builder.buildRenderPrompt(project, item);
 
         assertThat(prompt).contains("FLOOR PLAN IS A HARD GEOMETRY CONSTRAINT");
+        assertThat(prompt).contains("Grid blueprint (x→right, y→down; .=not a room)", "All cells not present are not rooms");
         assertThat(prompt).contains("second-floor-only", "主卧", "\"floorId\":22");
         assertThat(prompt).doesNotContain("first-floor-only", "客厅", "\"floorId\":11");
     }

@@ -10,7 +10,7 @@ import {
 const props = defineProps({
   layout: { type: Object, required: true },
   rooms: { type: Array, default: () => [] },
-  tool: { type: String, default: 'select' }, // paint | erase | select | pan
+  tool: { type: String, default: 'select' }, // paint | door | erase | select | pan
   activeRoomId: { type: Number, default: null },
 })
 
@@ -113,6 +113,27 @@ function eraseAtWorld(wx, wy) {
   paintDrag.lastKey = key
   const next = cloneLayout()
   next.cells = eraseCell(next.cells, x, y)
+  emitLayout(next)
+}
+
+function toggleDoorAtWorld(wx, wy) {
+  const g = gridSize.value
+  const { x: cellX, y: cellY } = worldToCell(wx, wy)
+  const localX = wx / g - cellX
+  const localY = wy / g - cellY
+  const [side] = [
+    ['left', localX],
+    ['right', 1 - localX],
+    ['top', localY],
+    ['bottom', 1 - localY],
+  ].reduce((nearest, current) => (current[1] < nearest[1] ? current : nearest))
+  const x = (cellX + (side === 'right' ? 1 : side === 'left' ? 0 : 0.5)) * g
+  const y = (cellY + (side === 'bottom' ? 1 : side === 'top' ? 0 : 0.5)) * g
+  const id = `door-${x}-${y}-${side}`
+  const next = cloneLayout()
+  const existing = next.doors.findIndex((door) => door.id === id)
+  if (existing >= 0) next.doors.splice(existing, 1)
+  else next.doors.push({ id, x, y, side })
   emitLayout(next)
 }
 
@@ -223,6 +244,11 @@ function onPointerDown(e) {
     paintDrag.lastKey = ''
     paintAtWorld(world.x, world.y)
     e.currentTarget.setPointerCapture?.(e.pointerId)
+    return
+  }
+
+  if (tool === 'door') {
+    toggleDoorAtWorld(world.x, world.y)
     return
   }
 
@@ -428,7 +454,7 @@ onUnmounted(() => {
     <svg
       ref="svgRef"
       class="hd-canvas"
-      :class="{ 'is-select-mode': tool === 'select', 'is-edit-mode': tool === 'paint' || tool === 'erase' }"
+      :class="{ 'is-select-mode': tool === 'select', 'is-edit-mode': tool === 'paint' || tool === 'door' || tool === 'erase' }"
       tabindex="0"
       :viewBox="viewBox"
       role="img"
@@ -554,8 +580,8 @@ onUnmounted(() => {
 <style scoped>
 .hd-canvas-wrap {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 620px;
+  min-height: 620px;
   border-radius: 12px;
   border: 1px solid var(--hd-border, #2a2d36);
   overflow: hidden;

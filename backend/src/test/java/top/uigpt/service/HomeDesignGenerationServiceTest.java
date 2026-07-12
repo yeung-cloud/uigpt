@@ -215,6 +215,32 @@ class HomeDesignGenerationServiceTest {
     }
 
     @Test
+    void latestActiveJobKeepsPerItemProgressAvailableAfterPageReload() {
+        HomeDesignProject project = new HomeDesignProject();
+        project.setId(100L);
+        when(projectService.requireProject("alice", 100L)).thenReturn(project);
+        HomeDesignGenerationJob job = new HomeDesignGenerationJob();
+        job.setId(50L);
+        job.setProjectId(100L);
+        job.setStatus("RUNNING");
+        when(jobRepository.findFirstByProjectIdAndStatusInOrderByCreatedAtDesc(
+                        100L, List.of("QUEUED", "RUNNING")))
+                .thenReturn(Optional.of(job));
+        HomeDesignGenerationItem item = new HomeDesignGenerationItem();
+        item.setId(9L);
+        item.setJobId(50L);
+        item.setStatus("RUNNING");
+        item.setProgressPercent(35);
+        when(itemRepository.findAllByJobIdOrderByIdAsc(50L)).thenReturn(List.of(item));
+
+        HomeDesignGenerationJobDto dto = service.getLatestActiveJob("alice", 100L);
+
+        assertThat(dto).isNotNull();
+        assertThat(dto.id()).isEqualTo(50L);
+        assertThat(dto.items()).singleElement().satisfies(i -> assertThat(i.progressPercent()).isEqualTo(35));
+    }
+
+    @Test
     void strictEditCreatesNewHistoryItemWithoutSelectingCurrent() {
         User alice = new User();
         alice.setId(5L);

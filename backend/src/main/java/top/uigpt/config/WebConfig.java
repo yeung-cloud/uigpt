@@ -32,14 +32,14 @@ public class WebConfig implements WebMvcConfigurer {
     }
 
     /**
-     * APIYi 文生图 / 编辑可能耗时较长；读超时见 {@code uigpt.api-yi-image.generation-read-timeout-seconds}（默认 100s）。
+     * APIYi 文生图 / 编辑可能耗时较长；读超时见 {@code uigpt.api-yi-image.generation-read-timeout-seconds}（默认 240s）。
      * 与 {@link HttpClientConfig#upstreamChatHttpClient} 共用 {@link HttpClient}，复用连接池。
      */
     @Bean
     @Qualifier("apiYiRestClient")
     public RestClient apiYiRestClient(
             @Qualifier("upstreamChatHttpClient") HttpClient upstreamChatHttpClient,
-            @Value("${uigpt.api-yi-image.generation-read-timeout-seconds:100}") int generationReadTimeoutSeconds) {
+            @Value("${uigpt.api-yi-image.generation-read-timeout-seconds:240}") int generationReadTimeoutSeconds) {
         JdkClientHttpRequestFactory rf = new JdkClientHttpRequestFactory(upstreamChatHttpClient);
         int sec = Math.max(1, generationReadTimeoutSeconds);
         rf.setReadTimeout(Duration.ofSeconds(sec));

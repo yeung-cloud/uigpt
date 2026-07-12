@@ -57,6 +57,9 @@ export const getHomeGenerationJob = (projectId, jobId) =>
     `/home-design/projects/${encodeURIComponent(projectId)}/generation-jobs/${encodeURIComponent(jobId)}`,
   )
 
+export const getLatestActiveHomeGenerationJob = (projectId) =>
+  http.get(`/home-design/projects/${encodeURIComponent(projectId)}/generation-jobs/active`)
+
 export const cancelHomeGeneration = (projectId, jobId) =>
   http.post(
     `/home-design/projects/${encodeURIComponent(projectId)}/generation-jobs/${encodeURIComponent(jobId)}/cancel`,

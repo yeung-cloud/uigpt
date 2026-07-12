@@ -9,7 +9,9 @@ import org.springframework.stereotype.Component;
 import top.uigpt.dto.home.HomeDesignProjectDetail;
 import top.uigpt.entity.HomeDesignGenerationItem;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
@@ -154,6 +156,10 @@ public class HomeDesignPromptBuilder {
         out.put("sortOrder", floor.sortOrder());
         out.put("ceilingHeight", floor.ceilingHeight() == null ? null : floor.ceilingHeight().doubleValue());
         out.set("layout", nullToEmpty(floor.layout()));
+        out.put("gridBlueprint", gridBlueprint(floor.layout(), floor.id(), allRooms));
+        out.put(
+                "gridBlueprintRule",
+                "Each boundary between different room symbols, or between a symbol and '.', is a wall unless a listed door opens it. All cells not present are not rooms and must stay empty.");
         ArrayNode rooms = out.putArray("rooms");
         for (HomeDesignProjectDetail.HomeDesignRoomDto room : allRooms) {
             if (!floor.id().equals(room.floorId())) {
@@ -169,6 +175,60 @@ public class HomeDesignPromptBuilder {
             node.put("specialRequirements", room.specialRequirements() == null ? "" : room.specialRequirements());
         }
         return out;
+    }
+
+    private String gridBlueprint(
+            JsonNode layout, Long floorId, List<HomeDesignProjectDetail.HomeDesignRoomDto> allRooms) {
+        JsonNode cells = layout == null ? null : layout.path("cells");
+        if (cells == null || !cells.isArray() || cells.isEmpty()) {
+            return "Grid blueprint (x→right, y→down): no painted room cells.";
+        }
+        Map<Long, Character> symbols = new HashMap<>();
+        StringBuilder legend = new StringBuilder();
+        int symbolIndex = 0;
+        for (HomeDesignProjectDetail.HomeDesignRoomDto room : allRooms) {
+            if (!floorId.equals(room.floorId())) {
+                continue;
+            }
+            char symbol = symbolFor(symbolIndex++);
+            symbols.put(room.id(), symbol);
+            legend.append(symbol)
+                    .append('=')
+                    .append(room.name() == null ? "room" : room.name())
+                    .append("(id=")
+                    .append(room.id())
+                    .append("); ");
+        }
+        Map<String, Character> painted = new HashMap<>();
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        for (JsonNode cell : cells) {
+            int x = cell.path("x").asInt();
+            int y = cell.path("y").asInt();
+            long roomId = cell.path("roomId").asLong(Long.MIN_VALUE);
+            painted.put(x + "," + y, symbols.getOrDefault(roomId, '?'));
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+        }
+        StringBuilder blueprint = new StringBuilder("Grid blueprint (x→right, y→down; .=not a room). ");
+        blueprint.append("Legend: ").append(legend).append('\n');
+        for (int y = minY; y <= maxY; y++) {
+            blueprint.append("y=").append(y).append(' ');
+            for (int x = minX; x <= maxX; x++) {
+                blueprint.append(painted.getOrDefault(x + "," + y, '.'));
+            }
+            blueprint.append('\n');
+        }
+        return blueprint.toString();
+    }
+
+    private static char symbolFor(int index) {
+        String symbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        return index < symbols.length() ? symbols.charAt(index) : '?';
     }
 
     private JsonNode nullToEmpty(JsonNode node) {

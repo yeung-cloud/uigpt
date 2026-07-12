@@ -9,6 +9,7 @@ import {
   deleteHomeFloor,
   downloadHomeProjectZipUrl,
   getHomeGenerationJob,
+  getLatestActiveHomeGenerationJob,
   getHomeProject,
   listHomeGenerationItems,
   listHomeProjects,
@@ -48,7 +49,7 @@ const projects = ref([])
 /** @type {import('vue').Ref<object|null>} */
 const project = ref(null)
 const activeFloorId = ref(null)
-const tool = ref('select') // paint | erase | select | pan
+const tool = ref('select') // paint | door | erase | select | pan
 const activeRoomId = ref(null)
 const cellSelection = ref(null)
 const saveState = ref('idle')
@@ -142,7 +143,10 @@ function applyProjectPayload(data) {
   activeFloorId.value = floor?.id ?? null
   layoutLocal.value = normalizeLayout(floor?.layout)
   proposal.value = null
+  generationJob.value = null
+  stopPolling()
   void refreshHistory(data.id)
+  void restoreActiveGeneration(data.id)
   queueMicrotask(() => {
     suppressLayoutWatch = false
   })
@@ -156,6 +160,17 @@ async function refreshHistory(projectId) {
     historyItems.value = Array.isArray(data) ? data : []
   } catch {
     /* ignore */
+  }
+}
+
+async function restoreActiveGeneration(projectId) {
+  try {
+    const { data } = await getLatestActiveHomeGenerationJob(projectId)
+    if (!data?.id || project.value?.id !== projectId) return
+    generationJob.value = data
+    startPolling(data.id)
+  } catch {
+    /* 没有运行中的任务时后端返回 204；不影响画布加载。 */
   }
 }
 
@@ -602,6 +617,14 @@ onUnmounted(() => {
             <button
               type="button"
               class="hd-tool"
+              :class="{ active: tool === 'door' }"
+              @click="tool = 'door'"
+            >
+              涂大门
+            </button>
+            <button
+              type="button"
+              class="hd-tool"
               :class="{ active: tool === 'erase' }"
               @click="tool = 'erase'"
             >
@@ -783,11 +806,11 @@ onUnmounted(() => {
 }
 
 .hd-workspace {
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
+  min-height: auto;
   display: flex;
   gap: 14px;
-  align-items: stretch;
+  align-items: flex-start;
 }
 
 .hd-main {

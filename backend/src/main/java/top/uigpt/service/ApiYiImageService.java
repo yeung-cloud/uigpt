@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -836,6 +837,10 @@ public class ApiYiImageService {
             log.warn("APIYi images/generations 失败 status={} body={}", e.getStatusCode(), e.getResponseBodyAsString());
             throw new ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+        } catch (RestClientException e) {
+            log.warn("APIYi images/generations 网络或读超时: {}", e.toString());
+            throw new ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
         }
     }
 
@@ -876,6 +881,10 @@ public class ApiYiImageService {
                     "APIYi Gemini generateContent 失败 status={} body={}",
                     e.getStatusCode(),
                     e.getResponseBodyAsString());
+            throw new ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+        } catch (RestClientException e) {
+            log.warn("APIYi Gemini generateContent 网络或读超时: {}", e.toString());
             throw new ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
         }
@@ -1023,6 +1032,10 @@ public class ApiYiImageService {
                     truncate(e.getResponseBodyAsString()));
             throw new ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+        } catch (RestClientException e) {
+            log.warn("APIYi Nano Banana 文生图网络或读超时: {}", e.toString());
+            throw new ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
         }
     }
 
@@ -1087,6 +1100,10 @@ public class ApiYiImageService {
                     "APIYi Nano Banana 图片编辑失败 status={} body={}",
                     e.getStatusCode(),
                     truncate(e.getResponseBodyAsString()));
+            throw new ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+        } catch (RestClientException e) {
+            log.warn("APIYi Nano Banana 图片编辑网络或读超时: {}", e.toString());
             throw new ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
         }

@@ -99,7 +99,7 @@ uigpt:
     # 识图预分析 HTTP 读超时（秒），与文生图 RestClient 分离，避免异常慢响应堵死首包
     vision-read-timeout-seconds: ${APIYI_VISION_READ_TIMEOUT_SECONDS:18}
     # 文生图 / 图像编辑等（apiYiRestClient）HTTP 读超时（秒）
-    generation-read-timeout-seconds: ${APIYI_GENERATION_READ_TIMEOUT_SECONDS:100}
+    generation-read-timeout-seconds: ${APIYI_GENERATION_READ_TIMEOUT_SECONDS:240}
     # 已废弃：对话含参考图时始终并入主模型多模态，不再先走识图摘要（保留键以免旧部署 env 报错）
     vision-inline-multimodal: ${APIYI_VISION_INLINE_MULTIMODAL:true}
   # 知识库文件导入：复杂句经 LLM 改写时的 HTTP 读超时（秒）；0 表示不设有效上限（内部约 365 天）

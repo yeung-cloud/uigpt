@@ -199,7 +199,7 @@ public class AppProperties {
         /**
          * 文生图 / 图像编辑等走 {@code apiYiRestClient} 的 HTTP 读超时（秒），与识图短超时分离。
          */
-        private int generationReadTimeoutSeconds = 100;
+        private int generationReadTimeoutSeconds = 240;
     }
 
     @Data
