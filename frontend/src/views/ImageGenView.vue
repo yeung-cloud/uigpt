@@ -1365,6 +1365,7 @@ async function runGeneration() {
           aspectRatio,
           imageSize,
           images,
+          strictFidelity: true,
           ...ctxOpt,
           ...studioSessionPayload,
         },

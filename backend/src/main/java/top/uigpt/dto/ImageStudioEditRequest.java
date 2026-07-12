@@ -26,6 +26,9 @@ public class ImageStudioEditRequest {
 
     private String imageSize = "2K";
 
+    /** 选中既有成图后的单图编辑：仅允许改变用户明确说明的内容。 */
+    private boolean strictFidelity;
+
     @NotEmpty private List<InlineImagePart> images;
 
     /**

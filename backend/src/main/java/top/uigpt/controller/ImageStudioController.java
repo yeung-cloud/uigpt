@@ -148,9 +148,11 @@ public class ImageStudioController {
         int cost = ImageGenerationPointCosts.forNanoBananaImageSize(body.getImageSize());
         FinalImagePrompt fp = imageStudioNanoBananaOrchestrator.buildFinalPromptForEditRequest(body);
         List<NanoBananaInlineImage> list = decodeEditInlineImages(body);
+        String promptForApi =
+                body.isStrictFidelity() ? strictFidelityPrompt(fp.promptForApi()) : fp.promptForApi();
         byte[] out =
                 imageToolExecutor.nanoBananaEditImages(
-                        fp.promptForApi(), list, body.getAspectRatio(), body.getImageSize());
+                        promptForApi, list, body.getAspectRatio(), body.getImageSize());
         pointsService.assertAndDeduct(user.getId(), cost, "image_studio_edit");
         try {
             return buildPersistedResponse(
@@ -216,6 +218,13 @@ public class ImageStudioController {
             return userDisplayPrompt.strip();
         }
         return apiPrompt == null ? "" : apiPrompt.strip();
+    }
+
+    static String strictFidelityPrompt(String instruction) {
+        return "Use the supplied image as the sole reference. Change only the explicitly requested detail. "
+                + "Keep composition, camera angle, room structure, object placement, style, lighting, "
+                + "and every unmentioned region unchanged. Do not add, remove, or redesign anything else.\n\n"
+                + (instruction == null ? "" : instruction);
     }
 
     private ImageStudioPairResponse buildMultiSlotPairResponse(
