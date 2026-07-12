@@ -34,6 +34,9 @@
 --   表 knowledge_bases（新增）
 --     · 公共/私有知识库一级实体；迁移会插入 is_public=1 的「公共知识库」
 --
+--   表 prompt_templates（新增）
+--     · 全局提示词；缺表会报 Table 'uigpt.prompt_templates' doesn't exist
+--
 --   表 knowledge_documents
 --     · knowledge_base_id  BIGINT NOT NULL  （归属知识库；旧文档归属公共库）
 --     · idx_knowledge_base_created (knowledge_base_id, created_at)
@@ -379,6 +382,18 @@ DEALLOCATE PREPARE _stmt;
 -- -----------------------------------------------------------------------------
 -- 知识库一级实体 knowledge_bases + knowledge_documents.knowledge_base_id
 -- -----------------------------------------------------------------------------
+
+-- 全局提示词（提示词菜单 /api/prompts）
+CREATE TABLE IF NOT EXISTS prompt_templates (
+  id         BIGINT       NOT NULL AUTO_INCREMENT,
+  title      VARCHAR(512) NOT NULL,
+  body       MEDIUMTEXT   NOT NULL,
+  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_prompt_templates_updated (updated_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='全局提示词';
 
 CREATE TABLE IF NOT EXISTS knowledge_bases (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,

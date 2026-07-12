@@ -51,6 +51,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 增量迁移补齐 prompt_templates
+
+- 变更摘要：已有库升级时若缺 `prompt_templates`，打开「提示词」会报表不存在；已将该表补入 `migrate-incremental-columns.sql`。
+- 影响文件：`docs/migrate-incremental-columns.sql`、`docs/setup.md`
+- 影响：执行增量迁移后提示词菜单可用；与全屋生成修复独立。
+- 验证：对照 `schema-mysql.sql` 中 `prompt_templates` 定义人工核对。
+
 ### 2026-07-12 - 修复全屋生成任务提交后不执行
 
 - 变更摘要：`submitGeneration` 改为在事务 `afterCommit` 后再触发异步 `runJob`，避免异步线程读不到尚未提交的 job/items 而静默跳过；任务缺失时补充告警日志。
