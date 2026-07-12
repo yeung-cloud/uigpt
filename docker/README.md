@@ -4,15 +4,15 @@
 
 | 组件 | 完整镜像名 |
 |------|------------|
-| 前端 | `uigpt.tencentcloudcr.com/uigpt/myapp-frontend` |
-| 后端 | `uigpt.tencentcloudcr.com/uigpt/uigpt-backend` |
+| 前端 | `krccr.ccs.tencentyun.com/uigpt/frontend` |
+| 后端 | `krccr.ccs.tencentyun.com/uigpt/backend` |
 
 ## 1. 登录腾讯云镜像仓库
 
 在 [控制台](https://console.cloud.tencent.com/tcr) 获取登录指令，一般为：
 
 ```bash
-docker login uigpt.tencentcloudcr.com --username <腾讯云账号ID>
+docker login krccr.ccs.tencentyun.com --username <腾讯云账号ID>
 ```
 
 按提示输入密码（或临时令牌）。
@@ -21,12 +21,12 @@ docker login uigpt.tencentcloudcr.com --username <腾讯云账号ID>
 
 构建成功但 **`docker push` 被拒绝**，通常是 **未登录、令牌过期、无推送权限或仓库路径不对**，可按下面排查：
 
-1. **重新登录**：`docker logout uigpt.tencentcloudcr.com`，再在 [TCR 控制台](https://console.cloud.tencent.com/tcr) 复制 **登录指令** 或生成 **访问凭证（临时密码）**，执行 `docker login uigpt.tencentcloudcr.com --username <账号ID>`。
+1. **重新登录**：`docker logout krccr.ccs.tencentyun.com`，再在 [TCR 控制台](https://console.cloud.tencent.com/tcr) 复制 **登录指令** 或生成 **访问凭证（临时密码）**，执行 `docker login krccr.ccs.tencentyun.com --username <账号ID>`。
 2. **用户名**：一般为腾讯云 **主账号 ID（纯数字）**；使用 **子账号** 时，需在访问管理 CAM 中为该子账号授予容器镜像服务 **推送镜像** 等相关权限。
-3. **命名空间与仓库名**：控制台里必须先存在命名空间 **`uigpt`**，其下创建镜像仓库 **`myapp-frontend`**、**`uigpt-backend`**（须与本脚本中的路径一致）；首次推送前仓库可为空，但 **名称不能错**。
-4. **实例域名**：确认登录、推送使用的域名与控制台当前实例 **登录域名** 完全一致（例如 `uigpt.tencentcloudcr.com`）。
+3. **命名空间与仓库名**：控制台里必须先存在命名空间 **`uigpt`**，其下创建镜像仓库 **`frontend`**、**`backend`**（须与本脚本中的路径一致）；首次推送前仓库可为空，但 **名称不能错**。
+4. **实例域名**：确认登录、推送使用的域名与控制台当前实例 **登录域名** 完全一致（例如 `krccr.ccs.tencentyun.com`）。
 
-单独验证推送权限：`docker push uigpt.tencentcloudcr.com/uigpt/myapp-frontend:latest`（会先校验权限）。
+单独验证推送权限：`docker push krccr.ccs.tencentyun.com/uigpt/frontend:v4.2`（会先校验权限）。
 
 ## 2. 构建并推送
 
@@ -40,7 +40,7 @@ chmod +x docker/build-push.sh
 默认标签为 `latest`。指定版本：
 
 ```bash
-TAG=v1.0.0 ./docker/build-push.sh
+TAG=v4.2 ./docker/build-push.sh
 ```
 
 ## 3. 运行时说明
@@ -79,12 +79,12 @@ docker run -e BACKEND_HOST=你的后端主机或K8s服务名 -e BACKEND_PORT=808
 
 ## 5. WSL2：`no such host` / `NXDOMAIN`（域名实际有效）
 
-访问域名为 **`uigpt.tencentcloudcr.com`** 时，若在 WSL 里 `docker login` 报 **lookup … no such host**，多半是 **WSL 默认 DNS（常见 `10.255.255.254`）对该域名返回 NXDOMAIN**，而公网 DNS（如 `223.5.5.5`、`8.8.8.8`）可以正常解析。
+访问域名为 **`krccr.ccs.tencentyun.com`** 时，若在 WSL 里 `docker login` 报 **lookup … no such host**，多半是 **WSL 默认 DNS（常见 `10.255.255.254`）对该域名返回 NXDOMAIN**，而公网 DNS（如 `223.5.5.5`、`8.8.8.8`）可以正常解析。
 
 可先验证：
 
 ```bash
-nslookup uigpt.tencentcloudcr.com 223.5.5.5
+nslookup krccr.ccs.tencentyun.com 223.5.5.5
 ```
 
 **临时修复（当前 WSL 会话）：**
@@ -93,7 +93,7 @@ nslookup uigpt.tencentcloudcr.com 223.5.5.5
 sudo sh -c 'printf "nameserver 223.5.5.5\nnameserver 8.8.8.8\n" > /etc/resolv.conf'
 ```
 
-然后再执行 `docker login uigpt.tencentcloudcr.com …`。
+然后再执行 `docker login krccr.ccs.tencentyun.com …`。
 
 **长期**：在 WSL 中配置 [`/etc/wsl.conf`](https://learn.microsoft.com/zh-cn/windows/wsl/wsl-config) 关闭自动生成 `resolv.conf` 后自管该文件，或调整 Windows 侧 DNS，避免转发器错误解析 `*.tencentcloudcr.com`。
 
@@ -104,7 +104,7 @@ sudo sh -c 'printf "nameserver 223.5.5.5\nnameserver 8.8.8.8\n" > /etc/resolv.co
 ### 6.1 登录仓库（每台服务器做一次）
 
 ```bash
-docker login uigpt.tencentcloudcr.com --username <腾讯云账号ID>
+docker login krccr.ccs.tencentyun.com --username <腾讯云账号ID>
 ```
 
 ### 6.2 推荐：Docker Compose（前后端一起）
@@ -149,7 +149,7 @@ docker compose -f docker/docker-compose.server.yml down
 后端（环境变量按实际增减）：
 
 ```bash
-docker pull uigpt.tencentcloudcr.com/uigpt/uigpt-backend:latest
+docker pull krccr.ccs.tencentyun.com/uigpt/backend:v4.2
 docker run -d --name uigpt-backend -p 8088:8088 \
   -e UIGPT_JWT_SECRET='你的JWT密钥' \
   -e DB_URL='jdbc:mysql://...' \
@@ -157,7 +157,7 @@ docker run -d --name uigpt-backend -p 8088:8088 \
   -e DASHSCOPE_API_KEY='...' \
   -e UIGPT_OAUTH_FRONTEND_REDIRECT='https://你的域名/auth/callback' \
   --restart unless-stopped \
-  uigpt.tencentcloudcr.com/uigpt/uigpt-backend:latest
+  krccr.ccs.tencentyun.com/uigpt/backend:v4.2
 ```
 
 前端（须与后端在同一 Docker 网络，且能通过主机名 `uigpt-backend` 访问后端；否则自建网络并 `--network`）：
@@ -165,12 +165,12 @@ docker run -d --name uigpt-backend -p 8088:8088 \
 ```bash
 docker network create uigpt-net
 docker run -d --name uigpt-backend ... --network uigpt-net ...
-docker pull uigpt.tencentcloudcr.com/uigpt/myapp-frontend:latest
+docker pull krccr.ccs.tencentyun.com/uigpt/frontend:v4.2
 docker run -d --name myapp-frontend -p 80:8080 \
   --network uigpt-net \
   -e BACKEND_HOST=uigpt-backend -e BACKEND_PORT=8088 \
   --restart unless-stopped \
-  uigpt.tencentcloudcr.com/uigpt/myapp-frontend:latest
+  krccr.ccs.tencentyun.com/uigpt/frontend:v4.2
 ```
 
 浏览器访问：**`http://服务器IP`** 或 **`https://你的域名`**（前端映射 **80→8080**），API 走同端口下的 **`/api`**。
