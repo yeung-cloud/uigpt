@@ -5,7 +5,8 @@ const props = defineProps({
   project: { type: Object, default: null },
   floor: { type: Object, default: null },
   rooms: { type: Array, default: () => [] },
-  selected: { type: Object, default: null },
+  activeRoomId: { type: Number, default: null },
+  cellSelection: { type: Object, default: null },
   proposal: { type: Object, default: null },
   proposing: { type: Boolean, default: false },
   applying: { type: Boolean, default: false },
@@ -15,6 +16,7 @@ const props = defineProps({
 const emit = defineEmits([
   'update:project-fields',
   'update:room',
+  'update:active-room-id',
   'propose-layout',
   'apply-layout',
   'dismiss-proposal',
@@ -70,6 +72,19 @@ watch(
 )
 
 watch(
+  () => props.activeRoomId,
+  (id) => {
+    if (id == null) {
+      roomDraft.id = null
+      return
+    }
+    const r = props.rooms.find((x) => x.id === id)
+    if (r) fillRoom(r)
+  },
+  { immediate: true },
+)
+
+watch(
   () => props.rooms,
   (list) => {
     if (!roomDraft.id) return
@@ -98,11 +113,25 @@ function fillRoom(r) {
 function selectRoom(id) {
   const r = props.rooms.find((x) => x.id === id)
   if (r) fillRoom(r)
+  emit('update:active-room-id', id)
 }
 
-const selectedLabel = computed(() => {
-  if (!props.selected) return '未选中图元'
-  return `${props.selected.type} · ${props.selected.id}`
+const activeRoomName = computed(() => {
+  if (!props.activeRoomId) return ''
+  const r = props.rooms.find((x) => x.id === props.activeRoomId)
+  return r?.name || `房间 ${props.activeRoomId}`
+})
+
+const selectionLabel = computed(() => {
+  const sel = props.cellSelection
+  if (!sel) return '未选中图元'
+  const nCells = sel.cells?.length ?? 0
+  const nFurn = sel.furnitureIds?.length ?? 0
+  if (!nCells && !nFurn) return '未选中图元'
+  const parts = []
+  if (nCells) parts.push(`${nCells} 格`)
+  if (nFurn) parts.push(`${nFurn} 件家具`)
+  return `已选 ${parts.join('、')}`
 })
 
 const proposalText = computed(() => {
@@ -178,7 +207,8 @@ function toggle(key) {
       </span>
     </header>
 
-    <p class="hd-muted">{{ selectedLabel }}</p>
+    <p class="hd-muted">{{ selectionLabel }}</p>
+    <p v-if="activeRoomId && activeRoomName" class="hd-paint-hint">正在涂：{{ activeRoomName }}</p>
 
     <section class="hd-sec">
       <button type="button" class="hd-sec-title" @click="toggle('house')">
@@ -215,7 +245,7 @@ function toggle(key) {
             :key="r.id"
             type="button"
             class="hd-chip"
-            :class="{ active: roomDraft.id === r.id }"
+            :class="{ active: activeRoomId === r.id }"
             @click="selectRoom(r.id)"
           >
             {{ r.name || `房间 ${r.id}` }}
@@ -235,7 +265,7 @@ function toggle(key) {
             <textarea v-model="roomDraft.specialRequirements" rows="2" @change="emitRoom" />
           </label>
         </template>
-        <p v-else class="hd-muted">闭合墙体后将自动识别房间，或从上方选择。</p>
+        <p v-else class="hd-muted">在上方选择房间后，用「涂房间」工具在格子上着色。</p>
       </div>
     </section>
 
@@ -379,6 +409,12 @@ function toggle(key) {
   margin: 0;
   font-size: 12px;
   color: #8b93a7;
+}
+
+.hd-paint-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--hd-accent-hover, #a99dff);
 }
 
 .hd-sec {

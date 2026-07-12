@@ -5,7 +5,6 @@ import {
   applyHomeLayout,
   cancelHomeGeneration,
   createHomeProject,
-  createHomeRoom,
   downloadHomeProjectZipUrl,
   getHomeGenerationJob,
   getHomeProject,
@@ -20,12 +19,15 @@ import {
   submitHomeGeneration,
 } from '../api/homeDesign'
 import { getAxiosErrorMessage } from '../utils/httpError'
+import { cellsToRoomPolygons } from '../utils/homeDesignCells'
 import HomeFloorPlanCanvas from '../components/home-design/HomeFloorPlanCanvas.vue'
 import HomeDesignInspector from '../components/home-design/HomeDesignInspector.vue'
 import HomeGenerationResults from '../components/home-design/HomeGenerationResults.vue'
 
 const EMPTY_LAYOUT = () => ({
   gridSize: 0.5,
+  origin: { x: 0, y: 0 },
+  cells: [],
   walls: [],
   doors: [],
   windows: [],
@@ -44,10 +46,12 @@ const projects = ref([])
 /** @type {import('vue').Ref<object|null>} */
 const project = ref(null)
 const activeFloorId = ref(null)
-const tool = ref('select') // select | wall | pan
-const selected = ref(null)
+const tool = ref('paint') // paint | erase | select | pan
+const activeRoomId = ref(null)
+const cellSelection = ref(null)
 const saveState = ref('idle')
 const layoutLocal = ref(EMPTY_LAYOUT())
+const dirtyRoomIds = ref(new Set())
 
 const proposal = ref(null)
 const proposing = ref(false)
@@ -158,11 +162,44 @@ function normalizeLayout(raw) {
   if (!raw || typeof raw !== 'object') return base
   return {
     gridSize: Number(raw.gridSize) || 0.5,
+    origin:
+      raw.origin && typeof raw.origin === 'object'
+        ? { x: Number(raw.origin.x) || 0, y: Number(raw.origin.y) || 0 }
+        : { x: 0, y: 0 },
+    cells: Array.isArray(raw.cells) ? raw.cells.map((c) => ({ ...c })) : [],
     walls: Array.isArray(raw.walls) ? raw.walls.map((w) => ({ ...w })) : [],
     doors: Array.isArray(raw.doors) ? raw.doors.map((d) => ({ ...d })) : [],
     windows: Array.isArray(raw.windows) ? raw.windows.map((w) => ({ ...w })) : [],
     stairs: Array.isArray(raw.stairs) ? raw.stairs.map((s) => ({ ...s })) : [],
     furniture: Array.isArray(raw.furniture) ? raw.furniture.map((f) => ({ ...f })) : [],
+  }
+}
+
+function markDirtyRoomIdsFromCells(oldCells, newCells) {
+  const ids = new Set()
+  for (const c of oldCells || []) ids.add(c.roomId)
+  for (const c of newCells || []) ids.add(c.roomId)
+  for (const id of ids) dirtyRoomIds.value.add(id)
+}
+
+async function syncRoomPolygons() {
+  if (!project.value || dirtyRoomIds.value.size === 0) return
+  const polygons = cellsToRoomPolygons(
+    layoutLocal.value.cells,
+    layoutLocal.value.gridSize,
+  )
+  const ids = [...dirtyRoomIds.value]
+  dirtyRoomIds.value = new Set()
+  for (const roomId of ids) {
+    const polygon = polygons.get(roomId) || { points: [] }
+    try {
+      const { data } = await patchHomeRoom(project.value.id, roomId, { polygon })
+      project.value = data
+    } catch (e) {
+      saveState.value = 'error'
+      error.value = getAxiosErrorMessage(e, '同步房间轮廓失败')
+      return
+    }
   }
 }
 
@@ -186,6 +223,7 @@ async function persistFloorLayout() {
     const floor = data.floors?.find((f) => f.id === activeFloorId.value)
     if (floor) layoutLocal.value = normalizeLayout(floor.layout)
     saveState.value = 'saved'
+    await syncRoomPolygons()
     queueMicrotask(() => {
       suppressLayoutWatch = false
     })
@@ -203,30 +241,28 @@ watch(activeFloorId, (id) => {
   if (!floor) return
   suppressLayoutWatch = true
   layoutLocal.value = normalizeLayout(floor.layout)
+  activeRoomId.value = null
+  cellSelection.value = null
   queueMicrotask(() => {
     suppressLayoutWatch = false
   })
 })
 
 function onLayoutUpdate(next) {
+  markDirtyRoomIdsFromCells(layoutLocal.value.cells, next.cells)
   layoutLocal.value = next
 }
 
-async function onRoomCreated({ polygon }) {
-  if (!project.value || !activeFloor.value) return
-  try {
-    const n = floorRooms.value.length + 1
-    const { data } = await createHomeRoom(project.value.id, activeFloor.value.id, {
-      name: `房间 ${n}`,
-      roomType: '未分类',
-      polygon,
-      config: {},
-    })
-    project.value = data
-    showToast('已识别并创建房间')
-  } catch (e) {
-    error.value = getAxiosErrorMessage(e, '创建房间失败')
-  }
+function onSelectCells(payload) {
+  cellSelection.value = payload
+}
+
+function onRequestPaintRoom() {
+  showToast('请先在右栏选择要涂色的房间')
+}
+
+function onActiveRoomChange(id) {
+  activeRoomId.value = id
 }
 
 async function onProjectFields(fields) {
@@ -507,18 +543,26 @@ onUnmounted(() => {
             <button
               type="button"
               class="hd-tool"
-              :class="{ active: tool === 'select' }"
-              @click="tool = 'select'"
+              :class="{ active: tool === 'paint' }"
+              @click="tool = 'paint'"
             >
-              选择
+              涂房间
             </button>
             <button
               type="button"
               class="hd-tool"
-              :class="{ active: tool === 'wall' }"
-              @click="tool = 'wall'"
+              :class="{ active: tool === 'erase' }"
+              @click="tool = 'erase'"
             >
-              墙体
+              橡皮擦
+            </button>
+            <button
+              type="button"
+              class="hd-tool"
+              :class="{ active: tool === 'select' }"
+              @click="tool = 'select'"
+            >
+              选择
             </button>
             <button
               type="button"
@@ -542,16 +586,17 @@ onUnmounted(() => {
             </button>
             <button type="button" class="hd-tool" @click="onAddFloor">+ 楼层</button>
           </div>
-          <p class="hd-hint">滚轮缩放 · 空格/中键平移 · Shift 正交墙 · Delete 删除选中</p>
+          <p class="hd-hint">滚轮缩放 · 空格/中键平移 · 框选后 Delete 或右键删除</p>
         </div>
 
         <HomeFloorPlanCanvas
           :layout="layoutLocal"
           :rooms="floorRooms"
           :tool="tool"
+          :active-room-id="activeRoomId"
           @update:layout="onLayoutUpdate"
-          @select="selected = $event"
-          @room-created="onRoomCreated"
+          @select-cells="onSelectCells"
+          @request-paint-room="onRequestPaintRoom"
         />
 
         <HomeGenerationResults
@@ -573,13 +618,15 @@ onUnmounted(() => {
         :project="project"
         :floor="activeFloor"
         :rooms="floorRooms"
-        :selected="selected"
+        :active-room-id="activeRoomId"
+        :cell-selection="cellSelection"
         :proposal="proposal"
         :proposing="proposing"
         :applying="applying"
         :save-state="saveState"
         @update:project-fields="onProjectFields"
         @update:room="onRoomUpdate"
+        @update:active-room-id="onActiveRoomChange"
         @propose-layout="onPropose"
         @apply-layout="onApplyProposal"
         @dismiss-proposal="proposal = null"

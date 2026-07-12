@@ -45,11 +45,18 @@ cd backend && ./start-dev.sh
 
 1. 普通用户创建私有知识库并上传 TXT/PDF，待状态可用。
 2. 图片工作台首轮四图积分预扣；选图后严格保真只扣一张。
-3. 新建全屋项目 → 多层画墙 → AI 提案确认 → 选房间+鸟瞰提交任务。
+3. 新建全屋项目 → 选中房间后在格子上涂色 → AI 提案确认 → 选房间+鸟瞰提交任务。
 4. 确认任务项状态、取消仅退未开始项、失败退款；历史图严格保真后手动「设为当前」；下载单图与 ZIP。
 5. 聊天上传图片，确认多模态对话仍可用。
 
 ## 变更记录
+
+### 2026-07-12 - 全屋设计格子涂色画布
+
+- 变更摘要：户型编辑由画墙改为格子涂色；工具栏提供涂房间/橡皮擦/选择/平移；选中房间后在格子上着色，保存后自动同步房间 polygon；选择工具支持框选、Delete 与右键删除格子/家具。
+- 影响文件：`frontend/src/utils/homeDesignCells.js`、`frontend/src/components/home-design/HomeFloorPlanCanvas.vue`、`frontend/src/views/HomeDesignView.vue`、`frontend/src/components/home-design/HomeDesignInspector.vue`、`docs/setup.md`
+- 影响：`layout.cells` 为稀疏格坐标列表；旧 `walls` 不再绘制；涂色须先在右栏选中房间。
+- 验证：`cd frontend && npm run build` 通过。
 
 ### 2026-07-12 - 全屋设计项目列表导航
 
