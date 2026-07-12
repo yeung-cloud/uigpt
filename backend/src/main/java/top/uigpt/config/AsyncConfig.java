@@ -22,6 +22,9 @@ public class AsyncConfig {
     /** 图片工作台 Nano Banana 多路并行 generateContent，避免占满公共 ForkJoinPool */
     public static final String IMAGE_STUDIO_GENERATION_EXECUTOR = "imageStudioGenerationExecutor";
 
+    /** 全屋设计按房间/鸟瞰后台逐项出图 */
+    public static final String HOME_DESIGN_GENERATION_EXECUTOR = "homeDesignGenerationExecutor";
+
     @Bean(name = KNOWLEDGE_IMPORT_EXECUTOR)
     public Executor knowledgeImportExecutor() {
         ThreadPoolTaskExecutor ex = new ThreadPoolTaskExecutor();
@@ -51,6 +54,17 @@ public class AsyncConfig {
         ex.setCorePoolSize(4);
         ex.setMaxPoolSize(16);
         ex.setQueueCapacity(200);
+        ex.initialize();
+        return ex;
+    }
+
+    @Bean(name = HOME_DESIGN_GENERATION_EXECUTOR)
+    public Executor homeDesignGenerationExecutor() {
+        ThreadPoolTaskExecutor ex = new ThreadPoolTaskExecutor();
+        ex.setThreadNamePrefix("home-design-");
+        ex.setCorePoolSize(2);
+        ex.setMaxPoolSize(4);
+        ex.setQueueCapacity(50);
         ex.initialize();
         return ex;
     }

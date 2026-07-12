@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋后台按房间生成与积分预扣
+
+- 变更摘要：新增全屋生成任务服务与异步执行器；提交时按项数预扣积分，失败/取消未开始项退款；支持查询、取消、设当前采用版本与 ZIP 流式下载。
+- 影响文件：`HomeDesignGenerationService.java`、`HomeDesignGenerationRunner.java`、`HomeDesignController.java`、`AsyncConfig.java`、`HomeGenerationRequest.java`、`HomeDesignGeneration*Dto.java`、`HomeDesignGenerationServiceTest.java`、`docs/setup.md`
+- 影响：`POST /api/home-design/projects/{id}/generation-jobs` 预扣后后台逐项调用 Nano Banana；已发起项不可强制中断，取消后不自动设为当前采用。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignGenerationServiceTest,HomeDesignPromptBuilderTest,HomeDesignProjectServiceTest test` 通过。
+
 ### 2026-07-12 - 纯文本全屋布局 Agent
 
 - 变更摘要：新增 `HomeDesignPromptBuilder` / `HomeDesignAgentService` 与 `/api/home-design` 项目与布局提案接口；Agent 仅消费结构化户型与知识库文本，禁止图片 URL/Base64；提案需用户确认后再应用，且不可改墙体与房间 polygon。

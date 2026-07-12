@@ -16,17 +16,27 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import top.uigpt.dto.home.HomeDesignFloorPatch;
+import top.uigpt.dto.home.HomeDesignGenerationJobDto;
 import top.uigpt.dto.home.HomeDesignProjectDetail;
 import top.uigpt.dto.home.HomeDesignProjectPatch;
 import top.uigpt.dto.home.HomeDesignProjectSummary;
 import top.uigpt.dto.home.HomeDesignRoomPatch;
+import top.uigpt.dto.home.HomeGenerationRequest;
 import top.uigpt.dto.home.HomeLayoutProposal;
 import top.uigpt.security.SecurityUtils;
 import top.uigpt.service.HomeDesignAgentService;
+import top.uigpt.service.HomeDesignGenerationService;
 import top.uigpt.service.HomeDesignProjectService;
+import top.uigpt.service.ObjectStorageService;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/home-design")
@@ -35,6 +45,8 @@ public class HomeDesignController {
 
     private final HomeDesignProjectService projectService;
     private final HomeDesignAgentService agentService;
+    private final HomeDesignGenerationService generationService;
+    private final ObjectStorageService objectStorageService;
 
     @GetMapping("/projects")
     public List<HomeDesignProjectSummary> listProjects() {
@@ -115,6 +127,61 @@ public class HomeDesignController {
         return agentService.applyLayoutProposal(requireUser(), projectId, patch);
     }
 
+    @PostMapping("/projects/{projectId}/generation-jobs")
+    public HomeDesignGenerationJobDto submitGeneration(
+            @PathVariable long projectId, @RequestBody HomeGenerationRequest request) {
+        return generationService.submitGeneration(requireUser(), projectId, request);
+    }
+
+    @GetMapping("/projects/{projectId}/generation-jobs/{jobId}")
+    public HomeDesignGenerationJobDto getGenerationJob(
+            @PathVariable long projectId, @PathVariable long jobId) {
+        return generationService.getJob(requireUser(), projectId, jobId);
+    }
+
+    @PostMapping("/projects/{projectId}/generation-jobs/{jobId}/cancel")
+    public HomeDesignGenerationJobDto cancelGeneration(
+            @PathVariable long projectId, @PathVariable long jobId) {
+        return generationService.cancelGeneration(requireUser(), projectId, jobId);
+    }
+
+    @PostMapping("/projects/{projectId}/generation-items/{itemId}/select")
+    public HomeDesignGenerationJobDto selectCurrentItem(
+            @PathVariable long projectId, @PathVariable long itemId) {
+        return generationService.selectCurrentItem(requireUser(), projectId, itemId);
+    }
+
+    @GetMapping("/projects/{projectId}/download.zip")
+    public void downloadZip(@PathVariable long projectId, HttpServletResponse response)
+            throws IOException {
+        String username = requireUser();
+        response.setStatus(HttpServletResponse.SC_OK);
+        response.setContentType("application/zip");
+        response.setHeader(
+                "Content-Disposition", "attachment; filename=\"home-design-" + projectId + ".zip\"");
+        List<HomeDesignGenerationService.SelectedImage> selected =
+                generationService.listSelectedImages(username, projectId);
+        try (OutputStream out = response.getOutputStream();
+                ZipOutputStream zip = new ZipOutputStream(out)) {
+            int n = 0;
+            for (HomeDesignGenerationService.SelectedImage img : selected) {
+                byte[] bytes = objectStorageService.getObjectBytes(img.objectKey());
+                if (bytes == null || bytes.length == 0) {
+                    continue;
+                }
+                zip.putNextEntry(new ZipEntry(img.fileName()));
+                zip.write(bytes);
+                zip.closeEntry();
+                n++;
+            }
+            if (n == 0) {
+                zip.putNextEntry(new ZipEntry("README.txt"));
+                zip.write("暂无已采用的生成图片。".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+    }
+
     private String requireUser() {
         String u = SecurityUtils.currentUsernameOrNull();
         if (u == null || u.isBlank()) {
@@ -123,6 +190,5 @@ public class HomeDesignController {
         return u;
     }
 
-    public record CreateProjectBody(
-            @NotBlank @Size(max = 128) String name) {}
+    public record CreateProjectBody(@NotBlank @Size(max = 128) String name) {}
 }
