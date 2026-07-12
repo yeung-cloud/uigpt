@@ -7,6 +7,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import top.uigpt.dto.home.HomeDesignProjectDetail;
+import top.uigpt.entity.HomeDesignGenerationItem;
+
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -87,6 +90,85 @@ public class HomeDesignPromptBuilder {
         sb.append("Return JSON with explanation and optional doors, windows, stairs, furniture, roomConfigPatch.\n\n");
         sb.append(payload);
         return sb.toString();
+    }
+
+    /**
+     * 供效果图模型使用的纯文本结构约束。模型无法读取画布截图，因此必须明确给出目标楼层
+     * 的格子、门窗、楼梯和房间轮廓，并把它们声明为不可改变的几何条件。
+     */
+    public String buildRenderPrompt(HomeDesignProjectDetail project, HomeDesignGenerationItem item) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("projectName", project.name() == null ? "" : project.name());
+        payload.set("houseInfo", nullToEmpty(project.houseInfo()));
+        payload.set("globalConfig", nullToEmpty(project.globalConfig()));
+
+        boolean birdsEye = "BIRDS_EYE".equals(item.getItemType());
+        payload.put("renderMode", birdsEye ? "BIRDS_EYE" : "ROOM");
+        if (birdsEye) {
+            payload.put("birdsEyeView", item.getBirdsEyeView() == null ? "DOLLHOUSE" : item.getBirdsEyeView());
+            ArrayNode floors = payload.putArray("exactFloors");
+            for (HomeDesignProjectDetail.HomeDesignFloorDto floor : project.floors()) {
+                floors.add(floorRenderData(floor, project.rooms()));
+            }
+        } else {
+            HomeDesignProjectDetail.HomeDesignRoomDto targetRoom =
+                    project.rooms().stream()
+                            .filter(room -> room.id().equals(item.getRoomId()))
+                            .findFirst()
+                            .orElse(null);
+            if (targetRoom == null) {
+                payload.put("targetRoomMissing", true);
+            } else {
+                ObjectNode target = payload.putObject("targetRoom");
+                target.put("id", targetRoom.id());
+                target.put("floorId", targetRoom.floorId());
+                target.put("name", targetRoom.name() == null ? "" : targetRoom.name());
+                target.put("roomType", targetRoom.roomType() == null ? "" : targetRoom.roomType());
+                target.set("polygon", nullToEmpty(targetRoom.polygon()));
+                target.set("config", nullToEmpty(targetRoom.config()));
+                target.put("specialRequirements", targetRoom.specialRequirements() == null ? "" : targetRoom.specialRequirements());
+                project.floors().stream()
+                        .filter(floor -> floor.id().equals(targetRoom.floorId()))
+                        .findFirst()
+                        .ifPresent(floor -> payload.set("exactFloor", floorRenderData(floor, project.rooms())));
+            }
+        }
+
+        return """
+                Generate one photorealistic residential interior render from the structured data below.
+                FLOOR PLAN IS A HARD GEOMETRY CONSTRAINT: match its topology and coordinates exactly.
+                Do not add, remove, move, merge, split, or reinterpret any room, wall, opening, window, stair, or fixed furniture.
+                Do not invent a different home layout. Keep all unmentioned structure and objects unchanged.
+                For a room render, show only the target room while preserving its relationship to the exact floor plan.
+                For a birds-eye render, show every exact floor in the requested view, with no missing or extra rooms.
+
+                """ + payload;
+    }
+
+    private ObjectNode floorRenderData(
+            HomeDesignProjectDetail.HomeDesignFloorDto floor,
+            List<HomeDesignProjectDetail.HomeDesignRoomDto> allRooms) {
+        ObjectNode out = objectMapper.createObjectNode();
+        out.put("id", floor.id());
+        out.put("name", floor.name() == null ? "" : floor.name());
+        out.put("sortOrder", floor.sortOrder());
+        out.put("ceilingHeight", floor.ceilingHeight() == null ? null : floor.ceilingHeight().doubleValue());
+        out.set("layout", nullToEmpty(floor.layout()));
+        ArrayNode rooms = out.putArray("rooms");
+        for (HomeDesignProjectDetail.HomeDesignRoomDto room : allRooms) {
+            if (!floor.id().equals(room.floorId())) {
+                continue;
+            }
+            ObjectNode node = rooms.addObject();
+            node.put("id", room.id());
+            node.put("floorId", room.floorId());
+            node.put("name", room.name() == null ? "" : room.name());
+            node.put("roomType", room.roomType() == null ? "" : room.roomType());
+            node.set("polygon", nullToEmpty(room.polygon()));
+            node.set("config", nullToEmpty(room.config()));
+            node.put("specialRequirements", room.specialRequirements() == null ? "" : room.specialRequirements());
+        }
+        return out;
     }
 
     private JsonNode nullToEmpty(JsonNode node) {

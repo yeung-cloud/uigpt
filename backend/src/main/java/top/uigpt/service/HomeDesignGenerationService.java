@@ -310,8 +310,10 @@ public class HomeDesignGenerationService {
         HomeDesignGenerationItem draft = new HomeDesignGenerationItem();
         draft.setJobId(editJob.getId());
         draft.setRoomId(source.getRoomId());
+        draft.setSourceItemId(source.getId());
         draft.setItemType(source.getItemType());
         draft.setStatus("RUNNING");
+        draft.setProgressPercent(10);
         draft.setPointsCost(cost);
         draft.setBirdsEyeView(source.getBirdsEyeView());
         draft.setSelectedCurrent(false);
@@ -345,6 +347,7 @@ public class HomeDesignGenerationService {
             draft.setImageUrl(objectStorageService.browserReadableUrl(key));
             draft.setMimeType(outMime);
             draft.setStatus("SUCCEEDED");
+            draft.setProgressPercent(100);
             draft.setErrorMessage(null);
             draft = itemRepository.save(draft);
             editJob.setStatus("SUCCEEDED");
@@ -352,6 +355,7 @@ public class HomeDesignGenerationService {
             return toItemDto(draft);
         } catch (RuntimeException e) {
             draft.setStatus("FAILED");
+            draft.setProgressPercent(100);
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             draft.setErrorMessage(msg.length() > 1000 ? msg.substring(0, 1000) : msg);
             itemRepository.save(draft);
@@ -460,8 +464,10 @@ public class HomeDesignGenerationService {
         return new HomeDesignGenerationItemDto(
                 item.getId(),
                 item.getRoomId(),
+                item.getSourceItemId(),
                 item.getItemType(),
                 item.getStatus(),
+                item.getProgressPercent(),
                 item.getPointsCost(),
                 item.getErrorMessage(),
                 item.getImageUrl(),

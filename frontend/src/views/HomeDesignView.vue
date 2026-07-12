@@ -48,7 +48,7 @@ const projects = ref([])
 /** @type {import('vue').Ref<object|null>} */
 const project = ref(null)
 const activeFloorId = ref(null)
-const tool = ref('paint') // paint | erase | select | pan
+const tool = ref('select') // paint | erase | select | pan
 const activeRoomId = ref(null)
 const cellSelection = ref(null)
 const saveState = ref('idle')
@@ -420,7 +420,7 @@ async function onStrictEdit({ itemId, prompt }) {
     })
     await refreshHistory()
     selectedItemId.value = data.id
-    showToast('严格保真编辑完成，请确认后设为当前采用')
+    showToast('已仅替换选中的图片；其余图片保持不变，可确认后设为当前采用')
   } catch (e) {
     error.value = getAxiosErrorMessage(e, '严格保真编辑失败')
   } finally {
@@ -795,7 +795,7 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 520px;
+  min-height: 0;
 }
 
 .hd-toolbar {

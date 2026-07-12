@@ -35,6 +35,7 @@ public class HomeDesignGenerationRunner {
     private final ObjectStorageService objectStorageService;
     private final RagService ragService;
     private final ObjectMapper objectMapper;
+    private final HomeDesignPromptBuilder promptBuilder;
 
     @Async(AsyncConfig.HOME_DESIGN_GENERATION_EXECUTOR)
     public void runJob(long jobId) {
@@ -75,6 +76,7 @@ public class HomeDesignGenerationRunner {
             return;
         }
         item.setStatus("RUNNING");
+        item.setProgressPercent(10);
         itemRepository.save(item);
 
         String imageSize = "2K";
@@ -104,10 +106,14 @@ public class HomeDesignGenerationRunner {
                             ? null
                             : projectService.getProjectDetail(username, job.getProjectId());
             String prompt = buildItemPrompt(detail, item, username);
+            item.setProgressPercent(35);
+            itemRepository.save(item);
             byte[] bytes = imageToolExecutor.nanoBananaTextToImage(prompt, aspect, imageSize);
             if (bytes == null || bytes.length == 0) {
                 throw new IllegalStateException("生成结果为空");
             }
+            item.setProgressPercent(75);
+            itemRepository.save(item);
             // 若任务已请求取消：已发起上游可完成，但不设为当前采用
             job = jobRepository.findById(jobId).orElse(job);
             String mime = sniffImageMime(bytes);
@@ -124,6 +130,7 @@ public class HomeDesignGenerationRunner {
             item.setImageUrl(url);
             item.setMimeType(mime);
             item.setStatus("SUCCEEDED");
+            item.setProgressPercent(100);
             item.setErrorMessage(null);
             if (!job.isCancelRequested() && item.getRoomId() != null) {
                 // 默认不自动设为当前；用户显式选择
@@ -133,6 +140,7 @@ public class HomeDesignGenerationRunner {
         } catch (Exception e) {
             log.warn("全屋生成项 {} 失败: {}", itemId, e.toString());
             item.setStatus("FAILED");
+            item.setProgressPercent(100);
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             item.setErrorMessage(msg.length() > 1000 ? msg.substring(0, 1000) : msg);
             itemRepository.save(item);
@@ -171,36 +179,9 @@ public class HomeDesignGenerationRunner {
 
     private String buildItemPrompt(
             HomeDesignProjectDetail detail, HomeDesignGenerationItem item, String username) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("Photorealistic interior design render. ");
+        StringBuilder sb = new StringBuilder("Photorealistic interior design render. ");
         if (detail != null) {
-            sb.append("Project: ").append(detail.name()).append(". ");
-            if ("BIRDS_EYE".equals(item.getItemType())) {
-                sb.append("Birds-eye view type: ")
-                        .append(item.getBirdsEyeView() == null ? "DOLLHOUSE" : item.getBirdsEyeView())
-                        .append(". Show the whole home layout across floors as a controlled dollhouse/overview. ");
-                for (HomeDesignProjectDetail.HomeDesignFloorDto floor : detail.floors()) {
-                    sb.append("Floor ").append(floor.name()).append(" layout: ").append(floor.layout()).append(". ");
-                }
-            } else if (item.getRoomId() != null) {
-                detail.rooms().stream()
-                        .filter(r -> r.id().equals(item.getRoomId()))
-                        .findFirst()
-                        .ifPresent(
-                                room -> {
-                                    sb.append("Room: ").append(room.name()).append(". ");
-                                    sb.append("Type: ").append(room.roomType()).append(". ");
-                                    sb.append("Polygon: ").append(room.polygon()).append(". ");
-                                    sb.append("Config: ").append(room.config()).append(". ");
-                                    if (room.specialRequirements() != null) {
-                                        sb.append("Special: ").append(room.specialRequirements()).append(". ");
-                                    }
-                                });
-                detail.floors().stream()
-                        .findFirst()
-                        .ifPresent(f -> sb.append("Floor layout: ").append(f.layout()).append(". "));
-            }
-            sb.append("Global config: ").append(detail.globalConfig()).append(". ");
+            sb.append(promptBuilder.buildRenderPrompt(detail, item));
         }
         if (username != null && detail != null) {
             String knowledge =

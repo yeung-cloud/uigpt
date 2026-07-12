@@ -610,8 +610,10 @@ CREATE TABLE IF NOT EXISTS home_design_generation_items (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   job_id BIGINT NOT NULL,
   room_id BIGINT NULL,
+  source_item_id BIGINT NULL COMMENT '严格编辑的来源生成项',
   item_type VARCHAR(32) NOT NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+  progress_percent INT NOT NULL DEFAULT 0 COMMENT '本地生成阶段进度 0-100',
   points_cost INT NOT NULL DEFAULT 0,
   error_message VARCHAR(1000) NULL,
   object_key VARCHAR(512) NULL,
@@ -624,6 +626,30 @@ CREATE TABLE IF NOT EXISTS home_design_generation_items (
   KEY idx_home_design_items_job (job_id),
   KEY idx_home_design_items_room (room_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_generation_items' AND COLUMN_NAME = 'source_item_id') = 0,
+    'ALTER TABLE home_design_generation_items ADD COLUMN source_item_id BIGINT NULL COMMENT ''严格编辑的来源生成项'' AFTER room_id',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_generation_items' AND COLUMN_NAME = 'progress_percent') = 0,
+    'ALTER TABLE home_design_generation_items ADD COLUMN progress_percent INT NOT NULL DEFAULT 0 COMMENT ''本地生成阶段进度 0-100'' AFTER status',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
 
 SET @sql := (
   SELECT IF(

@@ -51,6 +51,14 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋设计生成进度、结构约束与结果区优化
+
+- 变更摘要：生成项新增持久化阶段进度（排队、准备结构提示词、调用上游、保存、完成），前端按项展示百分比与进度条；房间效果图改为绑定该房间所属楼层，鸟瞰图携带每层完整的格子/门窗/楼梯/房间数据，并将户型声明为不可改变的硬约束。
+- 结果交互：严格保真编辑记录来源图，展示层在原卡片位置替换为最新编辑版本，其他房间/鸟瞰卡片顺序和图片不变；新增「查看」大图预览；结果图网格独立滚动，画布默认使用「选择」工具。
+- 数据库：新库使用更新后的 `schema-mysql.sql`；已有库须再次执行可重复的 `docs/migrate-incremental-columns.sql`，补齐 `home_design_generation_items.source_item_id` 与 `progress_percent`。
+- 影响文件：`HomeDesignPromptBuilder.java`、`HomeDesignGenerationRunner.java`、`HomeDesignGenerationService.java`、`HomeDesignGenerationItem*.java`、`HomeGenerationResults.vue`、`HomeDesignView.vue`、`HomeFloorPlanCanvas.vue`、两份 SQL、相关单测。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignGenerationServiceTest,HomeDesignPromptBuilderTest test` → 7 tests passed；`cd frontend && npm run build` 通过。
+
 ### 2026-07-12 - 增量迁移补齐 prompt_templates
 
 - 变更摘要：已有库升级时若缺 `prompt_templates`，打开「提示词」会报表不存在；已将该表补入 `migrate-incremental-columns.sql`。

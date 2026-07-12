@@ -115,6 +115,7 @@ class HomeDesignGenerationServiceTest {
         verify(generationRunner).runJob(50L);
         assertThat(dto.id()).isEqualTo(50L);
         assertThat(dto.status()).isEqualTo("QUEUED");
+        assertThat(dto.items()).allSatisfy(item -> assertThat(item.progressPercent()).isZero());
     }
 
     @Test
@@ -274,6 +275,7 @@ class HomeDesignGenerationServiceTest {
         verify(pointsService).assertAndDeduct(5L, cost, "home_design_strict_edit");
         assertThat(dto.id()).isEqualTo(88L);
         assertThat(dto.roomId()).isEqualTo(3L);
+        assertThat(dto.sourceItemId()).isEqualTo(7L);
         assertThat(dto.status()).isEqualTo("SUCCEEDED");
         assertThat(dto.selectedCurrent()).isFalse();
         assertThat(dto.imageUrl()).isEqualTo("https://cdn/edited.jpg");

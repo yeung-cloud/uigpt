@@ -29,6 +29,10 @@ public class HomeDesignGenerationItem {
     @Column(name = "room_id")
     private Long roomId;
 
+    /** 严格保真编辑时指向被替换的来源图；空表示首次生成图。 */
+    @Column(name = "source_item_id")
+    private Long sourceItemId;
+
     /** ROOM / BIRDS_EYE */
     @Column(name = "item_type", nullable = false, length = 32)
     private String itemType;
@@ -36,6 +40,10 @@ public class HomeDesignGenerationItem {
     /** QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED */
     @Column(nullable = false, length = 32)
     private String status = "QUEUED";
+
+    /** 仅表示本地生成阶段进度，无法代表上游模型的精确采样进度。 */
+    @Column(name = "progress_percent", nullable = false)
+    private int progressPercent = 0;
 
     @Column(name = "points_cost", nullable = false)
     private int pointsCost;

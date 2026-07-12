@@ -10,7 +10,7 @@ import {
 const props = defineProps({
   layout: { type: Object, required: true },
   rooms: { type: Array, default: () => [] },
-  tool: { type: String, default: 'paint' }, // paint | erase | select | pan
+  tool: { type: String, default: 'select' }, // paint | erase | select | pan
   activeRoomId: { type: Number, default: null },
 })
 
@@ -428,6 +428,7 @@ onUnmounted(() => {
     <svg
       ref="svgRef"
       class="hd-canvas"
+      :class="{ 'is-select-mode': tool === 'select', 'is-edit-mode': tool === 'paint' || tool === 'erase' }"
       tabindex="0"
       :viewBox="viewBox"
       role="img"
@@ -566,8 +567,12 @@ onUnmounted(() => {
 .hd-canvas {
   width: 100%;
   height: 100%;
-  min-height: 420px;
+  min-height: 280px;
   touch-action: none;
+  cursor: default;
+}
+
+.hd-canvas.is-edit-mode {
   cursor: crosshair;
 }
 

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import top.uigpt.dto.home.HomeDesignProjectDetail;
+import top.uigpt.entity.HomeDesignGenerationItem;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -68,5 +69,55 @@ class HomeDesignPromptBuilderTest {
         assertThat(prompt).contains("rooms", "walls", "lockedFurniture");
         assertThat(prompt).contains("客厅", "木地板", "开放式客厅");
         assertThat(prompt).contains("Do not modify walls");
+    }
+
+    @Test
+    void renderPromptUsesTheRoomOwnFloorAsAnExactGeometryConstraint() {
+        ObjectNode firstFloorLayout = objectMapper.createObjectNode();
+        firstFloorLayout.put("floorMarker", "first-floor-only");
+        firstFloorLayout.putArray("cells").addObject().put("x", 1).put("y", 1).put("roomId", 101);
+        ObjectNode secondFloorLayout = objectMapper.createObjectNode();
+        secondFloorLayout.put("floorMarker", "second-floor-only");
+        secondFloorLayout.putArray("cells").addObject().put("x", 9).put("y", 9).put("roomId", 202);
+
+        HomeDesignProjectDetail project = new HomeDesignProjectDetail(
+                1L, "双层住宅", objectMapper.createObjectNode(), objectMapper.createObjectNode(), false,
+                "", "",
+                List.of(
+                        new HomeDesignProjectDetail.HomeDesignFloorDto(11L, 0, "1F", null, firstFloorLayout, ""),
+                        new HomeDesignProjectDetail.HomeDesignFloorDto(22L, 1, "2F", null, secondFloorLayout, "")),
+                List.of(
+                        new HomeDesignProjectDetail.HomeDesignRoomDto(101L, 11L, "客厅", "living", objectMapper.createObjectNode(), objectMapper.createObjectNode(), "", null, ""),
+                        new HomeDesignProjectDetail.HomeDesignRoomDto(202L, 22L, "主卧", "bedroom", objectMapper.createObjectNode(), objectMapper.createObjectNode(), "", null, "")));
+        HomeDesignGenerationItem item = new HomeDesignGenerationItem();
+        item.setItemType("ROOM");
+        item.setRoomId(202L);
+
+        String prompt = builder.buildRenderPrompt(project, item);
+
+        assertThat(prompt).contains("FLOOR PLAN IS A HARD GEOMETRY CONSTRAINT");
+        assertThat(prompt).contains("second-floor-only", "主卧", "\"floorId\":22");
+        assertThat(prompt).doesNotContain("first-floor-only", "客厅", "\"floorId\":11");
+    }
+
+    @Test
+    void birdsEyeRenderPromptIncludesEveryFloorWithoutChangingTopology() {
+        ObjectNode firstFloorLayout = objectMapper.createObjectNode().put("floorMarker", "one");
+        ObjectNode secondFloorLayout = objectMapper.createObjectNode().put("floorMarker", "two");
+        HomeDesignProjectDetail project = new HomeDesignProjectDetail(
+                1L, "双层住宅", objectMapper.createObjectNode(), objectMapper.createObjectNode(), false,
+                "", "",
+                List.of(
+                        new HomeDesignProjectDetail.HomeDesignFloorDto(11L, 0, "1F", null, firstFloorLayout, ""),
+                        new HomeDesignProjectDetail.HomeDesignFloorDto(22L, 1, "2F", null, secondFloorLayout, "")),
+                List.of());
+        HomeDesignGenerationItem item = new HomeDesignGenerationItem();
+        item.setItemType("BIRDS_EYE");
+        item.setBirdsEyeView("DOLLHOUSE");
+
+        String prompt = builder.buildRenderPrompt(project, item);
+
+        assertThat(prompt).contains("one", "two", "DOLLHOUSE");
+        assertThat(prompt).contains("Do not add, remove, move, merge, split, or reinterpret any room");
     }
 }

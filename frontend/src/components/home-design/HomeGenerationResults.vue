@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import FullscreenImagePreview from '../FullscreenImagePreview.vue'
 
 const props = defineProps({
   job: { type: Object, default: null },
@@ -20,6 +21,8 @@ const emit = defineEmits([
 ])
 
 const editPrompt = ref('')
+const previewUrl = ref('')
+const previewOpen = ref(false)
 
 watch(
   () => props.selectedItemId,
@@ -53,7 +56,24 @@ const jobItems = computed(() => (Array.isArray(props.job?.items) ? props.job.ite
 const galleryItems = computed(() => {
   const hist = Array.isArray(props.historyItems) ? props.historyItems : []
   const source = hist.length ? hist : jobItems.value
-  return source.filter((i) => i.status === 'SUCCEEDED' && i.imageUrl)
+  const successful = source.filter((i) => i.status === 'SUCCEEDED' && i.imageUrl)
+  const byId = new Map(successful.map((item) => [item.id, item]))
+  const latestReplacementByRootId = new Map()
+  for (const item of successful) {
+    let root = item
+    const seen = new Set([item.id])
+    while (root.sourceItemId != null && byId.has(root.sourceItemId) && !seen.has(root.sourceItemId)) {
+      seen.add(root.sourceItemId)
+      root = byId.get(root.sourceItemId)
+    }
+    if (item.id !== root.id && !latestReplacementByRootId.has(root.id)) {
+      // history API is newest-first, so the first edit is the current display version.
+      latestReplacementByRootId.set(root.id, item)
+    }
+  }
+  return successful
+    .filter((item) => item.sourceItemId == null)
+    .map((item) => latestReplacementByRootId.get(item.id) || item)
 })
 
 const selectedItem = computed(
@@ -80,6 +100,14 @@ function itemStatusZh(s) {
     REFUNDED: '已退款',
   }
   return map[s] || s || '—'
+}
+
+function progressFor(item) {
+  if (item?.status === 'SUCCEEDED' || item?.status === 'FAILED') return 100
+  if (item?.status === 'CANCELLED') return 0
+  const reported = Number(item?.progressPercent)
+  if (Number.isFinite(reported)) return Math.min(99, Math.max(0, reported))
+  return item?.status === 'RUNNING' ? 10 : 0
 }
 
 function submitStrictEdit() {
@@ -109,7 +137,10 @@ function submitStrictEdit() {
     <div v-if="jobItems.length" class="hd-job-strip">
       <article v-for="item in jobItems" :key="'job-' + item.id" class="hd-status-chip">
         <strong>{{ roomName(item.roomId) }}</strong>
-        <span>{{ itemStatusZh(item.status) }} · {{ item.pointsCost }} 积分</span>
+        <span>{{ itemStatusZh(item.status) }} · {{ progressFor(item) }}% · {{ item.pointsCost }} 积分</span>
+        <span class="hd-item-progress" aria-hidden="true">
+          <i :style="{ width: `${progressFor(item)}%` }" />
+        </span>
         <span v-if="item.errorMessage" class="hd-err">{{ item.errorMessage }}</span>
       </article>
     </div>
@@ -149,6 +180,13 @@ function submitStrictEdit() {
           >
             设为当前
           </button>
+          <button
+            type="button"
+            class="hd-btn small ghost"
+            @click="previewUrl = item.imageUrl; previewOpen = true"
+          >
+            查看
+          </button>
           <button type="button" class="hd-btn small ghost" @click="emit('download-item', item)">
             下载
           </button>
@@ -158,7 +196,7 @@ function submitStrictEdit() {
 
     <div v-if="selectedItem" class="hd-edit-bar">
       <p class="hd-edit-hint">
-        正在严格保真编辑：{{ roomName(selectedItem.roomId) }}（不反写房间配置，需手动设为当前采用）
+        正在严格保真编辑：{{ roomName(selectedItem.roomId) }}。仅替换这张选中图，其他图片保持不变；原图保留在生成历史中。
       </p>
       <div class="hd-edit-row">
         <input
@@ -179,6 +217,7 @@ function submitStrictEdit() {
         </button>
       </div>
     </div>
+    <FullscreenImagePreview v-model="previewOpen" :src="previewUrl" />
   </section>
 </template>
 
@@ -241,6 +280,22 @@ function submitStrictEdit() {
   font-size: 13px;
 }
 
+.hd-item-progress {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #292d38;
+}
+
+.hd-item-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--hd-accent, #6d5dfc);
+  transition: width 0.3s ease;
+}
+
 .hd-err {
   color: #f07178;
 }
@@ -249,6 +304,10 @@ function submitStrictEdit() {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
+  max-height: min(34vh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
 
 .hd-card {
