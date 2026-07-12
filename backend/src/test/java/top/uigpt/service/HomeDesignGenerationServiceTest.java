@@ -118,6 +118,59 @@ class HomeDesignGenerationServiceTest {
     }
 
     @Test
+    void submitDefersRunJobUntilAfterCommitWhenTransactionActive() {
+        User alice = new User();
+        alice.setId(5L);
+        alice.setUsername("alice");
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+
+        HomeDesignProject project = new HomeDesignProject();
+        project.setId(100L);
+        project.setUserId(5L);
+        when(projectService.requireProject("alice", 100L)).thenReturn(project);
+
+        HomeDesignRoom r1 = room(1L, 100L);
+        when(roomRepository.findAllByProjectIdAndIdIn(eq(100L), any())).thenReturn(List.of(r1));
+
+        when(jobRepository.save(any(HomeDesignGenerationJob.class)))
+                .thenAnswer(
+                        inv -> {
+                            HomeDesignGenerationJob j = inv.getArgument(0);
+                            j.setId(50L);
+                            return j;
+                        });
+        when(itemRepository.save(any(HomeDesignGenerationItem.class)))
+                .thenAnswer(
+                        inv -> {
+                            HomeDesignGenerationItem it = inv.getArgument(0);
+                            if (it.getId() == null) {
+                                it.setId(7L);
+                            }
+                            return it;
+                        });
+        when(objectStorageService.isReady()).thenReturn(true);
+
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            HomeGenerationRequest request =
+                    new HomeGenerationRequest(List.of(1L), false, null, "2K", "16:9");
+            service.submitGeneration("alice", 100L, request);
+
+            verify(generationRunner, never()).runJob(anyLong());
+
+            for (org.springframework.transaction.support.TransactionSynchronization sync :
+                    org.springframework.transaction.support.TransactionSynchronizationManager
+                            .getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(generationRunner).runJob(50L);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager
+                    .clearSynchronization();
+        }
+    }
+
+    @Test
     void cancelRefundsOnlyQueuedItems() {
         User alice = new User();
         alice.setId(5L);

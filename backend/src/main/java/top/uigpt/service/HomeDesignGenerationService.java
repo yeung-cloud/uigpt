@@ -31,6 +31,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -128,8 +131,23 @@ public class HomeDesignGenerationService {
         }
 
         pointsService.assertAndDeduct(user.getId(), unitCost * itemCount, "home_design_generation");
-        generationRunner.runJob(job.getId());
+        scheduleRunJobAfterCommit(job.getId());
         return toDto(job, items);
+    }
+
+    /** 必须在提交事务之后再触发异步执行，否则异步线程可能读不到尚未提交的 job/items。 */
+    void scheduleRunJobAfterCommit(long jobId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            generationRunner.runJob(jobId);
+                        }
+                    });
+            return;
+        }
+        generationRunner.runJob(jobId);
     }
 
     @Transactional(readOnly = true)

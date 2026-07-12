@@ -40,12 +40,18 @@ public class HomeDesignGenerationRunner {
     public void runJob(long jobId) {
         Optional<HomeDesignGenerationJob> opt = jobRepository.findById(jobId);
         if (opt.isEmpty()) {
+            log.warn("全屋生成任务 {} 不存在，跳过（可能事务尚未提交或已删除）", jobId);
             return;
         }
         HomeDesignGenerationJob job = opt.get();
         job.setStatus("RUNNING");
         jobRepository.save(job);
         List<HomeDesignGenerationItem> items = itemRepository.findAllByJobIdOrderByIdAsc(jobId);
+        if (items.isEmpty()) {
+            log.warn("全屋生成任务 {} 无生成项，直接结束", jobId);
+            finalizeJob(jobId);
+            return;
+        }
         for (HomeDesignGenerationItem item : items) {
             processItem(jobId, item.getId());
         }

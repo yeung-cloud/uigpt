@@ -51,6 +51,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 修复全屋生成任务提交后不执行
+
+- 变更摘要：`submitGeneration` 改为在事务 `afterCommit` 后再触发异步 `runJob`，避免异步线程读不到尚未提交的 job/items 而静默跳过；任务缺失时补充告警日志。
+- 影响文件：`HomeDesignGenerationService.java`、`HomeDesignGenerationRunner.java`、`HomeDesignGenerationServiceTest.java`、`docs/setup.md`
+- 影响：提交生成后后台会实际出图；无活跃事务时仍立即调度（单测路径）。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignGenerationServiceTest test` 通过。
+
 ### 2026-07-12 - 全屋设计楼层删除 UI
 
 - 变更摘要：楼层条每项增加「×」删除按钮（仅剩一层时禁用），二次确认后调用 `deleteHomeFloor`；删除当前层时自动切到剩余层中 `sortOrder` 最小者；格子涂色画布规格标记为已实施。
