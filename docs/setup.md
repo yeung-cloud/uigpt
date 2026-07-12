@@ -31,7 +31,7 @@ cd backend && ./start-dev.sh
 
 ### 2026-07-12 - 图片工作台固定四槽生成基础
 
-- 变更摘要：新增固定四槽候选生成入口；单路上游失败保留空槽，供后续按成功图片计费、持久化和展示。
+- 变更摘要：新增文生图和图片编辑的固定四槽候选生成入口；单路上游失败保留空槽，供后续按成功图片计费、持久化和展示。
 - 影响文件：`backend/src/main/java/top/uigpt/imagestudio/orchestration/ImageStudioNanoBananaOrchestrator.java`、`backend/src/test/java/top/uigpt/imagestudio/orchestration/ImageStudioNanoBananaOrchestratorTest.java`、`docs/setup.md`
 - 影响：尚未切换 Controller、积分或前端；现有图片接口行为保持不变。
 - 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=ImageStudioNanoBananaOrchestratorTest test` 通过。

@@ -137,6 +137,16 @@ public class ImageStudioNanoBananaOrchestrator {
         return out;
     }
 
+    /** 首轮图片编辑固定返回四个槽位；单路失败保留空槽，由调用方按成功项结算。 */
+    public List<byte[]> generateFourEditCandidates(
+            String basePromptForApi,
+            List<NanoBananaInlineImage> images,
+            String aspectRatio,
+            String imageSize) {
+        return parallelEdit(
+                basePromptForApi, images, aspectRatio, imageSize, INITIAL_CANDIDATE_COUNT);
+    }
+
     /**
      * 在「全部失败」之外返回推荐槽的全局下标 {@code 0..n-1}；Judge 关闭、无有效候选或平分无法区分时返回 {@code null}。
      */
