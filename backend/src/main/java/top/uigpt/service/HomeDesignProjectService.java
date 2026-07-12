@@ -32,7 +32,7 @@ public class HomeDesignProjectService {
 
     private static final DateTimeFormatter ISO_LDT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
     private static final String DEFAULT_LAYOUT_JSON =
-            "{\"gridSize\":0.5,\"walls\":[],\"doors\":[],\"windows\":[],\"stairs\":[],\"furniture\":[]}";
+            "{\"gridSize\":0.5,\"origin\":{\"x\":0,\"y\":0},\"cells\":[],\"walls\":[],\"doors\":[],\"windows\":[],\"stairs\":[],\"furniture\":[]}";
 
     private final HomeDesignProjectRepository projectRepository;
     private final HomeDesignFloorRepository floorRepository;
@@ -176,6 +176,23 @@ public class HomeDesignProjectService {
         floorRepository.save(floor);
         touchProject(projectId);
         return toDetail(project);
+    }
+
+    @Transactional
+    public HomeDesignProjectDetail deleteFloor(String username, long projectId, long floorId) {
+        requireProject(username, projectId);
+        List<HomeDesignFloor> floors = floorRepository.findAllByProjectIdOrderBySortOrderAsc(projectId);
+        if (floors.size() <= 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "至少保留一层");
+        }
+        HomeDesignFloor floor =
+                floorRepository.findByIdAndProjectId(floorId, projectId).orElseThrow(this::notFound);
+        for (HomeDesignRoom room : roomRepository.findAllByFloorIdOrderByIdAsc(floorId)) {
+            roomRepository.delete(room);
+        }
+        floorRepository.delete(floor);
+        touchProject(projectId);
+        return toDetail(requireProject(username, projectId));
     }
 
     @Transactional

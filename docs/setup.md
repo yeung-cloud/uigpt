@@ -51,6 +51,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋设计删除楼层 API
+
+- 变更摘要：新增 `DELETE /api/home-design/projects/{projectId}/floors/{floorId}`，删除楼层时级联删除其房间且至少保留一层；默认 `layout_json` 增加 `origin` 与 `cells` 字段。
+- 影响文件：`HomeDesignProjectService.java`、`HomeDesignController.java`、`HomeDesignProjectServiceTest.java`、`docs/setup.md`
+- 影响：仅剩一层时返回 400「至少保留一层」；新建/新增楼层默认 layout 含空 `cells` 数组与 `origin`。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignProjectServiceTest test` → 5 tests passed。
+
 ### 2026-07-12 - 全屋格子涂色画布实施计划
 
 - 变更摘要：新增格子涂色、框选删除、删楼层与项目列表导航的分任务实施计划。

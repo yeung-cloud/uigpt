@@ -86,6 +86,12 @@ public class HomeDesignController {
         return projectService.patchFloor(requireUser(), projectId, floorId, patch);
     }
 
+    @DeleteMapping("/projects/{projectId}/floors/{floorId}")
+    public HomeDesignProjectDetail deleteFloor(
+            @PathVariable long projectId, @PathVariable long floorId) {
+        return projectService.deleteFloor(requireUser(), projectId, floorId);
+    }
+
     @PostMapping("/projects/{projectId}/floors/{floorId}/rooms")
     public HomeDesignProjectDetail createRoom(
             @PathVariable long projectId,

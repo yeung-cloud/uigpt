@@ -13,6 +13,7 @@ import top.uigpt.dto.home.HomeDesignProjectDetail;
 import top.uigpt.dto.home.HomeDesignProjectPatch;
 import top.uigpt.entity.HomeDesignFloor;
 import top.uigpt.entity.HomeDesignProject;
+import top.uigpt.entity.HomeDesignRoom;
 import top.uigpt.entity.User;
 import top.uigpt.repository.HomeDesignFloorRepository;
 import top.uigpt.repository.HomeDesignProjectRepository;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -96,6 +98,50 @@ class HomeDesignProjectServiceTest {
     }
 
     @Test
+    void deleteFloorRemovesRoomsAndKeepsAtLeastOneFloor() {
+        User alice = user(1L, "alice");
+        HomeDesignProject project = project(100L, 1L, "测试项目");
+        HomeDesignFloor floor10 = floor(10L, 100L, 0, "1F");
+        HomeDesignFloor floor11 = floor(11L, 100L, 1, "2F");
+        HomeDesignRoom room = room(20L, 100L, 11L, "客厅");
+
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(projectRepository.findById(100L)).thenReturn(Optional.of(project));
+        when(floorRepository.findAllByProjectIdOrderBySortOrderAsc(100L))
+                .thenReturn(List.of(floor10, floor11))
+                .thenReturn(List.of(floor10));
+        when(floorRepository.findByIdAndProjectId(11L, 100L)).thenReturn(Optional.of(floor11));
+        when(roomRepository.findAllByFloorIdOrderByIdAsc(11L)).thenReturn(List.of(room));
+        when(roomRepository.findAllByProjectIdOrderByIdAsc(100L)).thenReturn(List.of());
+        when(projectRepository.save(any(HomeDesignProject.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        service.deleteFloor("alice", 100L, 11L);
+
+        verify(roomRepository).delete(room);
+        verify(floorRepository).delete(floor11);
+    }
+
+    @Test
+    void deleteFloorRejectsWhenOnlyOneFloorRemains() {
+        User alice = user(1L, "alice");
+        HomeDesignProject project = project(100L, 1L, "测试项目");
+        HomeDesignFloor floor10 = floor(10L, 100L, 0, "1F");
+
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(projectRepository.findById(100L)).thenReturn(Optional.of(project));
+        when(floorRepository.findAllByProjectIdOrderBySortOrderAsc(100L))
+                .thenReturn(List.of(floor10));
+
+        assertThatThrownBy(() -> service.deleteFloor("alice", 100L, 10L))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("至少保留一层");
+
+        verify(roomRepository, never()).delete(any());
+        verify(floorRepository, never()).delete(any());
+    }
+
+    @Test
     void createProjectSeedsDefaultFloor() {
         User alice = user(1L, "alice");
         when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
@@ -148,5 +194,23 @@ class HomeDesignProjectServiceTest {
         p.setCreatedAt(LocalDateTime.now().minusHours(1));
         p.setUpdatedAt(LocalDateTime.now().minusHours(1));
         return p;
+    }
+
+    private static HomeDesignFloor floor(long id, long projectId, int sortOrder, String name) {
+        HomeDesignFloor f = new HomeDesignFloor();
+        f.setId(id);
+        f.setProjectId(projectId);
+        f.setSortOrder(sortOrder);
+        f.setName(name);
+        return f;
+    }
+
+    private static HomeDesignRoom room(long id, long projectId, long floorId, String name) {
+        HomeDesignRoom r = new HomeDesignRoom();
+        r.setId(id);
+        r.setProjectId(projectId);
+        r.setFloorId(floorId);
+        r.setName(name);
+        return r;
     }
 }
