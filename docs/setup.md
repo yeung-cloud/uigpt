@@ -27,7 +27,36 @@ cd backend && ./start-dev.sh
 3. 已执行 **`docs/schema-mysql.sql`** 创建库表（含 **`chat_conversations`、`chat_messages`、`knowledge_bases`** 等）。若是**已有库升级**，请再执行 **`docs/migrate-incremental-columns.sql`**（可重复执行），否则会缺列（例如 **`studio_channel`**、**`knowledge_documents.knowledge_base_id`**）导致会话列表或知识库 500。
 4. **Docker** 内后端访问宿主机 MySQL 时，主机名常用 **`host.docker.internal`**（Linux 需额外配置）；在 **`server.env`**（或等价挂载配置）中写入正确账号密码并重启容器。
 
+## 全屋设计与图片工作台改造（上线说明）
+
+**升级顺序（已有库）：** 先执行 `docs/schema-mysql.sql`（新库）或 `docs/migrate-incremental-columns.sql`（已有库可重复执行）→ 重启后端 → 部署前端 `dist`。
+
+**新增能力：**
+
+| 能力 | 说明 |
+|------|------|
+| 导航 | 「AI 全屋设计」`/home-design`（需登录）；「知识库」全员可见，私有库自管 |
+| 图片工作台 | 首轮固定四图预扣；选图后单图严格保真（一张预扣）；失败按张退款 |
+| 私有知识库 | 文本类导入；检索合并当前用户私有库 + 可选公共库；不接受自定义 Qdrant collection |
+| 全屋设计 | 多层 SVG 户型、500ms 自动保存、AI 布局提案确认后应用、后台按房间/鸟瞰生成、历史严格保真编辑、ZIP 下载 |
+| 视觉 | 深石墨 + 靛紫 `#6d5dfc` / hover `#a99dff` |
+
+**手工验收清单（联调）：**
+
+1. 普通用户创建私有知识库并上传 TXT/PDF，待状态可用。
+2. 图片工作台首轮四图积分预扣；选图后严格保真只扣一张。
+3. 新建全屋项目 → 多层画墙 → AI 提案确认 → 选房间+鸟瞰提交任务。
+4. 确认任务项状态、取消仅退未开始项、失败退款；历史图严格保真后手动「设为当前」；下载单图与 ZIP。
+5. 聊天上传图片，确认多模态对话仍可用。
+
 ## 变更记录
+
+### 2026-07-12 - 全屋设计与图片工作台改造收尾
+
+- 变更摘要：汇总上线步骤、新增菜单与积分语义，并将设计规格标记为已实施；记录自动化回归结果。手工主路径（真实上游出图、私有库上传等）需在联调环境按下列清单验收。
+- 影响文件：`docs/setup.md`、`docs/superpowers/specs/2026-07-12-ai-home-design-and-image-studio-design.md`
+- 影响：运维需先跑全量/增量 SQL；产品侧新增「AI 全屋设计」、知识库列表与深色 B 创作台。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn test` → 22 tests passed；`cd frontend && npm run build` 通过。
 
 ### 2026-07-12 - 全屋生成结果与深色 B 视觉统一
 
