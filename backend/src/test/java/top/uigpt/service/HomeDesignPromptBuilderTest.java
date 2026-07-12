@@ -1,0 +1,72 @@
+package top.uigpt.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.Test;
+import top.uigpt.dto.home.HomeDesignProjectDetail;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class HomeDesignPromptBuilderTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HomeDesignPromptBuilder builder = new HomeDesignPromptBuilder(objectMapper);
+
+    @Test
+    void layoutPromptContainsOnlyStructuredProjectData() {
+        ObjectNode layout = objectMapper.createObjectNode();
+        layout.put("gridSize", 0.5);
+        ArrayNode walls = layout.putArray("walls");
+        walls.addObject().put("id", "w1").put("x1", 0).put("y1", 0).put("x2", 4).put("y2", 0);
+        ArrayNode furniture = layout.putArray("furniture");
+        furniture
+                .addObject()
+                .put("id", "f1")
+                .put("roomId", 7)
+                .put("locked", true)
+                .put("name", "沙发");
+        layout.putArray("doors");
+        layout.putArray("windows");
+        layout.putArray("stairs");
+
+        ObjectNode polygon = objectMapper.createObjectNode();
+        polygon.putArray("points").addObject().put("x", 0).put("y", 0);
+
+        HomeDesignProjectDetail project =
+                new HomeDesignProjectDetail(
+                        1L,
+                        "测试住宅",
+                        objectMapper.createObjectNode().put("area", 120),
+                        objectMapper.createObjectNode().put("style", "现代"),
+                        true,
+                        "2026-07-12T10:00:00",
+                        "2026-07-12T10:00:00",
+                        List.of(
+                                new HomeDesignProjectDetail.HomeDesignFloorDto(
+                                        2L, 0, "1F", new BigDecimal("2.80"), layout, "2026-07-12T10:00:00")),
+                        List.of(
+                                new HomeDesignProjectDetail.HomeDesignRoomDto(
+                                        7L,
+                                        2L,
+                                        "客厅",
+                                        "living",
+                                        polygon,
+                                        objectMapper.createObjectNode().put("flooring", "木地板"),
+                                        "保持通透",
+                                        null,
+                                        "2026-07-12T10:00:00")));
+
+        String prompt = builder.buildLayoutPrompt(project, "知识片段：开放式客厅常见布局");
+
+        assertThat(prompt).doesNotContain("data:image");
+        assertThat(prompt).doesNotContain("https://");
+        assertThat(prompt).doesNotContain("http://");
+        assertThat(prompt).contains("rooms", "walls", "lockedFurniture");
+        assertThat(prompt).contains("客厅", "木地板", "开放式客厅");
+        assertThat(prompt).contains("Do not modify walls");
+    }
+}

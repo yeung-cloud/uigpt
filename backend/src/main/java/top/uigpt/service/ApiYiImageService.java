@@ -1854,4 +1854,17 @@ public class ApiYiImageService {
         }
     }
 
+    /**
+     * 全屋布局 Agent：纯文本 JSON 补全（不传图片）。失败抛出 502。
+     */
+    public String completeHomeDesignJson(String systemPrompt, String userPrompt) {
+        requireReady();
+        String out = chatCompletionImageStudio(systemPrompt, userPrompt, 4096, 0.35);
+        if (out == null || out.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, UserFacingMessages.NETWORK_TRY_LATER);
+        }
+        return out.strip();
+    }
+
 }

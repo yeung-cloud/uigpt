@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 纯文本全屋布局 Agent
+
+- 变更摘要：新增 `HomeDesignPromptBuilder` / `HomeDesignAgentService` 与 `/api/home-design` 项目与布局提案接口；Agent 仅消费结构化户型与知识库文本，禁止图片 URL/Base64；提案需用户确认后再应用，且不可改墙体与房间 polygon。
+- 影响文件：`HomeDesignPromptBuilder.java`、`HomeDesignAgentService.java`、`HomeDesignController.java`、`HomeLayoutProposal.java`、`ApiYiImageService.java`、`HomeDesignPromptBuilderTest.java`、`docs/setup.md`
+- 影响：`POST .../layout-proposals` 返回说明与 patch；`.../apply` 合并门窗楼梯家具并校验家具 `roomId`。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignPromptBuilderTest,HomeDesignProjectServiceTest test` 通过。
+
 ### 2026-07-12 - 全屋设计项目持久化模型
 
 - 变更摘要：新增全屋项目、楼层、房间与生成任务/项表及 `HomeDesignProjectService` 所有权入口；创建项目时自动种子一层默认户型 JSON。
