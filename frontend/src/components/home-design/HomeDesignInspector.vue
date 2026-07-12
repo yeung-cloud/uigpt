@@ -17,6 +17,7 @@ const emit = defineEmits([
   'update:project-fields',
   'update:room',
   'update:active-room-id',
+  'create-room',
   'propose-layout',
   'apply-layout',
   'dismiss-proposal',
@@ -249,6 +250,14 @@ function toggle(key) {
             @click="selectRoom(r.id)"
           >
             {{ r.name || `房间 ${r.id}` }}
+          </button>
+          <button
+            type="button"
+            class="hd-chip hd-chip-add"
+            :disabled="!floor"
+            @click="emit('create-room')"
+          >
+            新建房间
           </button>
         </div>
         <template v-if="roomDraft.id">
@@ -485,6 +494,16 @@ function toggle(key) {
   border-color: var(--hd-accent, #6d5dfc);
   color: #e8ecf5;
   background: color-mix(in srgb, var(--hd-accent, #6d5dfc) 22%, #12141a);
+}
+
+.hd-chip-add {
+  border-style: dashed;
+  color: var(--hd-accent-hover, #a99dff);
+}
+
+.hd-chip-add:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .hd-btn {

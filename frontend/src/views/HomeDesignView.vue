@@ -4,6 +4,7 @@ import {
   addHomeFloor,
   applyHomeLayout,
   cancelHomeGeneration,
+  createHomeRoom,
   createHomeProject,
   downloadHomeProjectZipUrl,
   getHomeGenerationJob,
@@ -189,12 +190,12 @@ async function syncRoomPolygons() {
     layoutLocal.value.gridSize,
   )
   const ids = [...dirtyRoomIds.value]
-  dirtyRoomIds.value = new Set()
   for (const roomId of ids) {
     const polygon = polygons.get(roomId) || { points: [] }
     try {
       const { data } = await patchHomeRoom(project.value.id, roomId, { polygon })
       project.value = data
+      dirtyRoomIds.value.delete(roomId)
     } catch (e) {
       saveState.value = 'error'
       error.value = getAxiosErrorMessage(e, '同步房间轮廓失败')
@@ -469,6 +470,25 @@ async function onAddFloor() {
   }
 }
 
+async function onCreateRoom() {
+  if (!project.value || !activeFloor.value) return
+  const existingIds = new Set(floorRooms.value.map((r) => r.id))
+  const n = floorRooms.value.length + 1
+  try {
+    const { data } = await createHomeRoom(project.value.id, activeFloor.value.id, {
+      name: `房间 ${n}`,
+    })
+    project.value = data
+    const created = (data.rooms || []).find(
+      (r) => r.floorId === activeFloor.value.id && !existingIds.has(r.id),
+    )
+    activeRoomId.value = created?.id ?? null
+    showToast('房间已创建')
+  } catch (e) {
+    error.value = getAxiosErrorMessage(e, '创建房间失败')
+  }
+}
+
 onMounted(async () => {
   loading.value = true
   try {
@@ -627,6 +647,7 @@ onUnmounted(() => {
         @update:project-fields="onProjectFields"
         @update:room="onRoomUpdate"
         @update:active-room-id="onActiveRoomChange"
+        @create-room="onCreateRoom"
         @propose-layout="onPropose"
         @apply-layout="onApplyProposal"
         @dismiss-proposal="proposal = null"

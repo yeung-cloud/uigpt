@@ -173,6 +173,7 @@ function onWheel(e) {
 
 function onPointerDown(e) {
   closeContextMenu()
+  svgRef.value?.focus({ preventScroll: true })
   const world = clientToWorld(e)
   const tool = spaceDown.value || e.button === 1 || props.tool === 'pan' ? 'pan' : props.tool
 
@@ -282,9 +283,26 @@ function onContextMenu(e) {
   e.preventDefault()
 }
 
+function isEditableTarget(target) {
+  if (!target || !(target instanceof Element)) return false
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"]',
+    ),
+  )
+}
+
+function canvasHasFocus() {
+  const svg = svgRef.value
+  if (!svg) return false
+  const active = document.activeElement
+  return active === svg || svg.contains(active)
+}
+
 function onKeyDown(e) {
   if (e.code === 'Space') spaceDown.value = true
   if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (isEditableTarget(e.target) && !canvasHasFocus()) return
     if (selectedCellKeys.value.size || selectedFurnitureIds.value.size) {
       e.preventDefault()
       deleteSelected()
@@ -389,6 +407,7 @@ onUnmounted(() => {
     <svg
       ref="svgRef"
       class="hd-canvas"
+      tabindex="0"
       :viewBox="viewBox"
       role="img"
       aria-label="户型画布"
