@@ -246,3 +246,84 @@ CREATE TABLE IF NOT EXISTS site_mail_messages (
   KEY idx_site_mail_messages_thread_created (thread_id, created_at),
   CONSTRAINT fk_site_mail_messages_thread FOREIGN KEY (thread_id) REFERENCES site_mail_threads (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- AI 全屋设计：项目、楼层、房间、生成任务
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS home_design_projects (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  house_info_json MEDIUMTEXT NULL,
+  global_config_json MEDIUMTEXT NULL,
+  use_public_knowledge TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_projects_user_updated (user_id, updated_at),
+  CONSTRAINT fk_home_design_projects_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS home_design_floors (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  name VARCHAR(64) NOT NULL,
+  ceiling_height DECIMAL(6,2) NULL DEFAULT 2.80,
+  layout_json MEDIUMTEXT NULL COMMENT 'walls/doors/windows/stairs/furniture',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_floors_project_sort (project_id, sort_order),
+  CONSTRAINT fk_home_design_floors_project FOREIGN KEY (project_id) REFERENCES home_design_projects (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS home_design_rooms (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  floor_id BIGINT NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  room_type VARCHAR(64) NULL,
+  polygon_json MEDIUMTEXT NULL,
+  config_json MEDIUMTEXT NULL,
+  special_requirements MEDIUMTEXT NULL,
+  current_item_id BIGINT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_rooms_project (project_id),
+  KEY idx_home_design_rooms_floor (floor_id),
+  CONSTRAINT fk_home_design_rooms_project FOREIGN KEY (project_id) REFERENCES home_design_projects (id) ON DELETE CASCADE,
+  CONSTRAINT fk_home_design_rooms_floor FOREIGN KEY (floor_id) REFERENCES home_design_floors (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS home_design_generation_jobs (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+  cancel_requested TINYINT(1) NOT NULL DEFAULT 0,
+  request_json MEDIUMTEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_jobs_project_created (project_id, created_at),
+  CONSTRAINT fk_home_design_jobs_project FOREIGN KEY (project_id) REFERENCES home_design_projects (id) ON DELETE CASCADE,
+  CONSTRAINT fk_home_design_jobs_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS home_design_generation_items (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  job_id BIGINT NOT NULL,
+  room_id BIGINT NULL,
+  item_type VARCHAR(32) NOT NULL COMMENT 'ROOM / BIRDS_EYE',
+  status VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+  points_cost INT NOT NULL DEFAULT 0,
+  error_message VARCHAR(1000) NULL,
+  object_key VARCHAR(512) NULL,
+  image_url VARCHAR(1024) NULL,
+  mime_type VARCHAR(64) NULL,
+  selected_current TINYINT(1) NOT NULL DEFAULT 0,
+  birds_eye_view VARCHAR(32) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_items_job (job_id),
+  KEY idx_home_design_items_room (room_id),
+  CONSTRAINT fk_home_design_items_job FOREIGN KEY (job_id) REFERENCES home_design_generation_jobs (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

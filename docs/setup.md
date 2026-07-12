@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋设计项目持久化模型
+
+- 变更摘要：新增全屋项目、楼层、房间与生成任务/项表及 `HomeDesignProjectService` 所有权入口；创建项目时自动种子一层默认户型 JSON。
+- 影响文件：`HomeDesignProject*.java`、`HomeDesignFloor*.java`、`HomeDesignRoom*.java`、`HomeDesignGeneration*.java`、`dto/home/*`、`HomeDesignProjectService.java`、`HomeDesignProjectServiceTest.java`、`docs/schema-mysql.sql`、`docs/migrate-incremental-columns.sql`、`docs/setup.md`
+- 影响：非所有者读写返回 404；画布图元存 `layout_json`；生成任务表已就绪供后续后台出图使用。已有库需执行增量迁移。
+- 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignProjectServiceTest test` 通过。
+
 ### 2026-07-12 - 知识库菜单升级为库列表与文档管理
 
 - 变更摘要：所有已登录用户可进入知识库；页面改为「库列表 → 文档管理」两级；私有库可创建、导入文本、删除；超级管理员仍可见并管理公共库。

@@ -38,6 +38,9 @@
 --     · knowledge_base_id  BIGINT NOT NULL  （归属知识库；旧文档归属公共库）
 --     · idx_knowledge_base_created (knowledge_base_id, created_at)
 --
+--   表 home_design_projects / floors / rooms / generation_jobs / generation_items（新增）
+--     · AI 全屋设计草稿与后台生成任务
+--
 -- 若只想立刻修复 pinned_at，也可在选对库后单独执行（session_memory 已存在时用 AFTER session_memory；
 -- 若没有 session_memory，可改为 AFTER title）：
 --   ALTER TABLE chat_conversations ADD COLUMN pinned_at DATETIME NULL COMMENT '置顶时间' AFTER title;
@@ -454,6 +457,164 @@ SET @sql := (
     (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'knowledge_documents' AND CONSTRAINT_NAME = 'fk_knowledge_docs_base') = 0,
     'ALTER TABLE knowledge_documents ADD CONSTRAINT fk_knowledge_docs_base FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+-- -----------------------------------------------------------------------------
+-- AI 全屋设计表（可重复执行）
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS home_design_projects (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  house_info_json MEDIUMTEXT NULL,
+  global_config_json MEDIUMTEXT NULL,
+  use_public_knowledge TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_projects_user_updated (user_id, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_projects' AND CONSTRAINT_NAME = 'fk_home_design_projects_user') = 0,
+    'ALTER TABLE home_design_projects ADD CONSTRAINT fk_home_design_projects_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+CREATE TABLE IF NOT EXISTS home_design_floors (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  name VARCHAR(64) NOT NULL,
+  ceiling_height DECIMAL(6,2) NULL DEFAULT 2.80,
+  layout_json MEDIUMTEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_floors_project_sort (project_id, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_floors' AND CONSTRAINT_NAME = 'fk_home_design_floors_project') = 0,
+    'ALTER TABLE home_design_floors ADD CONSTRAINT fk_home_design_floors_project FOREIGN KEY (project_id) REFERENCES home_design_projects (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+CREATE TABLE IF NOT EXISTS home_design_rooms (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  floor_id BIGINT NOT NULL,
+  name VARCHAR(128) NOT NULL,
+  room_type VARCHAR(64) NULL,
+  polygon_json MEDIUMTEXT NULL,
+  config_json MEDIUMTEXT NULL,
+  special_requirements MEDIUMTEXT NULL,
+  current_item_id BIGINT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_rooms_project (project_id),
+  KEY idx_home_design_rooms_floor (floor_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_rooms' AND CONSTRAINT_NAME = 'fk_home_design_rooms_project') = 0,
+    'ALTER TABLE home_design_rooms ADD CONSTRAINT fk_home_design_rooms_project FOREIGN KEY (project_id) REFERENCES home_design_projects (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_rooms' AND CONSTRAINT_NAME = 'fk_home_design_rooms_floor') = 0,
+    'ALTER TABLE home_design_rooms ADD CONSTRAINT fk_home_design_rooms_floor FOREIGN KEY (floor_id) REFERENCES home_design_floors (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+CREATE TABLE IF NOT EXISTS home_design_generation_jobs (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+  cancel_requested TINYINT(1) NOT NULL DEFAULT 0,
+  request_json MEDIUMTEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_jobs_project_created (project_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_generation_jobs' AND CONSTRAINT_NAME = 'fk_home_design_jobs_project') = 0,
+    'ALTER TABLE home_design_generation_jobs ADD CONSTRAINT fk_home_design_jobs_project FOREIGN KEY (project_id) REFERENCES home_design_projects (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_generation_jobs' AND CONSTRAINT_NAME = 'fk_home_design_jobs_user') = 0,
+    'ALTER TABLE home_design_generation_jobs ADD CONSTRAINT fk_home_design_jobs_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE',
+    'SELECT 1'
+  )
+);
+PREPARE _stmt FROM @sql;
+EXECUTE _stmt;
+DEALLOCATE PREPARE _stmt;
+
+CREATE TABLE IF NOT EXISTS home_design_generation_items (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  job_id BIGINT NOT NULL,
+  room_id BIGINT NULL,
+  item_type VARCHAR(32) NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'QUEUED',
+  points_cost INT NOT NULL DEFAULT 0,
+  error_message VARCHAR(1000) NULL,
+  object_key VARCHAR(512) NULL,
+  image_url VARCHAR(1024) NULL,
+  mime_type VARCHAR(64) NULL,
+  selected_current TINYINT(1) NOT NULL DEFAULT 0,
+  birds_eye_view VARCHAR(32) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_home_design_items_job (job_id),
+  KEY idx_home_design_items_room (room_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @sql := (
+  SELECT IF(
+    (SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'home_design_generation_items' AND CONSTRAINT_NAME = 'fk_home_design_items_job') = 0,
+    'ALTER TABLE home_design_generation_items ADD CONSTRAINT fk_home_design_items_job FOREIGN KEY (job_id) REFERENCES home_design_generation_jobs (id) ON DELETE CASCADE',
     'SELECT 1'
   )
 );
