@@ -227,6 +227,16 @@ public class ImageStudioController {
                 + (instruction == null ? "" : instruction);
     }
 
+    static String sniffImageMime(byte[] bytes) {
+        if (bytes != null && bytes.length >= 3 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8) {
+            return "image/jpeg";
+        }
+        if (bytes != null && bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F') {
+            return "image/webp";
+        }
+        return "image/png";
+    }
+
     private ImageStudioPairResponse buildMultiSlotPairResponse(
             String username,
             List<byte[]> raw,
@@ -285,18 +295,19 @@ public class ImageStudioController {
 
     private ImageStudioGenerateResponse buildPersistedResponse(
             String username, byte[] pngBytes, String userPrompt, Long imageStudioSessionId, String studioToolId) {
+        String mimeType = sniffImageMime(pngBytes);
         if (imageStudioSessionId != null) {
             ImageStudioSessionImage row =
                     imageStudioSessionService.appendSessionImage(
                             username,
                             imageStudioSessionId,
                             pngBytes,
-                            "image/png",
+                            mimeType,
                             userPrompt,
                             studioToolId);
             String url = objectStorageService.browserReadableUrl(row.getObjectKey());
             return new ImageStudioGenerateResponse(
-                    "image/png",
+                    mimeType,
                     Base64.getEncoder().encodeToString(pngBytes),
                     row.getId(),
                     url,
@@ -305,10 +316,10 @@ public class ImageStudioController {
         }
         ChatConversationImage row =
                 conversationImageService.persistImageStudioGeneration(
-                        username, pngBytes, "image/png", userPrompt, true, studioToolId);
+                        username, pngBytes, mimeType, userPrompt, true, studioToolId);
         String url = objectStorageService.browserReadableUrl(row.getObjectKey());
         return new ImageStudioGenerateResponse(
-                "image/png",
+                mimeType,
                 Base64.getEncoder().encodeToString(pngBytes),
                 row.getId(),
                 url,
@@ -327,20 +338,21 @@ public class ImageStudioController {
         if (!ok || pngBytes == null || pngBytes.length == 0) {
             return new ImageStudioSlotResult(false, "本路无结果", null, null, null, null, false, false);
         }
+        String mimeType = sniffImageMime(pngBytes);
         if (imageStudioSessionId != null) {
             ImageStudioSessionImage row =
                     imageStudioSessionService.appendSessionImage(
                             username,
                             imageStudioSessionId,
                             pngBytes,
-                            "image/png",
+                            mimeType,
                             userPrompt,
                             studioToolId);
             String url = objectStorageService.browserReadableUrl(row.getObjectKey());
             return new ImageStudioSlotResult(
                     true,
                     null,
-                    "image/png",
+                    mimeType,
                     Base64.getEncoder().encodeToString(pngBytes),
                     row.getId(),
                     url,
@@ -349,12 +361,12 @@ public class ImageStudioController {
         }
         ChatConversationImage row =
                 conversationImageService.persistImageStudioGeneration(
-                        username, pngBytes, "image/png", userPrompt, appendChatArchive, studioToolId);
+                        username, pngBytes, mimeType, userPrompt, appendChatArchive, studioToolId);
         String url = objectStorageService.browserReadableUrl(row.getObjectKey());
         return new ImageStudioSlotResult(
                 true,
                 null,
-                "image/png",
+                mimeType,
                 Base64.getEncoder().encodeToString(pngBytes),
                 row.getId(),
                 url,
