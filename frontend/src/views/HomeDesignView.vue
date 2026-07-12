@@ -36,6 +36,8 @@ const EMPTY_LAYOUT = () => ({
 const loading = ref(false)
 const error = ref('')
 const toast = ref('')
+/** @type {import('vue').Ref<'list' | 'workspace'>} */
+const viewMode = ref('list')
 
 /** @type {import('vue').Ref<Array<{ id: number, name: string }>>} */
 const projects = ref([])
@@ -102,9 +104,34 @@ async function loadProject(id) {
   }
 }
 
+function backToList() {
+  stopPolling()
+  project.value = null
+  generationJob.value = null
+  historyItems.value = []
+  proposal.value = null
+  selectedItemId.value = null
+  viewMode.value = 'list'
+  void refreshProjectList()
+}
+
+function formatUpdatedAt(value) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return value
+  return d.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function applyProjectPayload(data) {
   suppressLayoutWatch = true
   project.value = data
+  viewMode.value = 'workspace'
   const floor = data.floors?.[0]
   activeFloorId.value = floor?.id ?? null
   layoutLocal.value = normalizeLayout(floor?.layout)
@@ -410,7 +437,6 @@ onMounted(async () => {
   loading.value = true
   try {
     await refreshProjectList()
-    if (projects.value[0]) await loadProject(projects.value[0].id)
   } catch (e) {
     error.value = getAxiosErrorMessage(e, '加载失败')
   } finally {
@@ -433,8 +459,16 @@ onUnmounted(() => {
         <p class="hd-sub">绘制户型 · AI 布局提案 · 按房间生成效果图</p>
       </div>
       <div class="hd-top-actions">
+        <button
+          v-if="project"
+          type="button"
+          class="hd-btn ghost"
+          @click="backToList"
+        >
+          ← 项目列表
+        </button>
         <select
-          v-if="projects.length"
+          v-if="project && projects.length"
           class="hd-select"
           :value="project?.id ?? ''"
           @change="loadProject(Number($event.target.value))"
@@ -449,9 +483,21 @@ onUnmounted(() => {
     <p v-if="toast" class="hd-banner ok">{{ toast }}</p>
     <p v-if="loading && !project" class="hd-muted">加载中…</p>
 
-    <div v-if="!project && !loading" class="hd-empty">
+    <div v-if="!project && !loading && !projects.length" class="hd-empty">
       <p>还没有全屋项目。创建一个开始绘制户型。</p>
       <button type="button" class="hd-btn primary" @click="createOpen = true">新建项目</button>
+    </div>
+
+    <div v-else-if="!project && !loading && projects.length" class="hd-list">
+      <ul class="hd-project-list">
+        <li v-for="p in projects" :key="p.id" class="hd-project-row">
+          <div class="hd-project-meta">
+            <p class="hd-project-name">{{ p.name }}</p>
+            <p class="hd-project-updated">更新于 {{ formatUpdatedAt(p.updatedAt) }}</p>
+          </div>
+          <button type="button" class="hd-btn primary" @click="loadProject(p.id)">打开</button>
+        </li>
+      </ul>
     </div>
 
     <div v-else-if="project" class="hd-workspace">
@@ -736,6 +782,48 @@ onUnmounted(() => {
   margin-top: 48px;
   text-align: center;
   color: #9aa3b2;
+}
+
+.hd-list {
+  flex: 1;
+  min-height: 0;
+}
+
+.hd-project-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hd-project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hd-border);
+  background: #1a1c24;
+}
+
+.hd-project-meta {
+  min-width: 0;
+}
+
+.hd-project-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e8ecf5;
+}
+
+.hd-project-updated {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #8b93a7;
 }
 
 .hd-modal {

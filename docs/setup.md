@@ -51,6 +51,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋设计项目列表导航
+
+- 变更摘要：`/home-design` 进入后先展示项目列表（名称、更新时间），点击「打开」进入工作台；工作台顶栏增加「← 项目列表」返回，下拉仍可切换项目。
+- 影响文件：`frontend/src/views/HomeDesignView.vue`、`docs/setup.md`
+- 影响：不再自动打开首个项目；空列表仍显示新建引导。
+- 验证：`cd frontend && npm run build` 通过。
+
 ### 2026-07-12 - 全屋设计删除楼层 API
 
 - 变更摘要：新增 `DELETE /api/home-design/projects/{projectId}/floors/{floorId}`，删除楼层时级联删除其房间且至少保留一层；默认 `layout_json` 增加 `origin` 与 `cells` 字段。
