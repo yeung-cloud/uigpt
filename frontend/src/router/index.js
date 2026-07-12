@@ -22,6 +22,12 @@ const router = createRouter({
           meta: { public: true },
         },
         {
+          path: 'home-design',
+          name: 'home-design',
+          component: () => import('../views/HomeDesignView.vue'),
+          meta: { requiresAuth: true },
+        },
+        {
           path: 'video-gen',
           name: 'video-gen',
           component: () => import('../views/VideoGenView.vue'),

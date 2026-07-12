@@ -18,6 +18,7 @@ const ROUTE_TITLE_FALLBACK = {
   works: '我的作品',
   'studio-works': '作品库',
   knowledge: '知识库',
+  'home-design': 'AI 全屋设计',
   prompts: '提示词',
   'skill-plaza': '技能广场',
   'admin-site-mail': '站内信',
@@ -55,7 +56,7 @@ function refreshMeIfAuthed() {
 }
 
 const showModuleTopbar = computed(
-  () => route.name !== 'chat' && route.name !== 'image-gen',
+  () => route.name !== 'chat' && route.name !== 'image-gen' && route.name !== 'home-design',
 )
 
 const moduleTopTitle = computed(() => {
@@ -94,6 +95,7 @@ const items = computed(() => {
   const base = [
     chatEntry,
     { to: '/image-gen', label: '图片生成', sub: '创作台', icon: '▢', public: true },
+    { to: '/home-design', label: 'AI 全屋设计', sub: '户型', icon: '⌂', requiresAuth: true },
     { to: '/studio-works', label: '作品库', sub: '图片台', icon: '▣', requiresAuth: true },
     { to: '/knowledge', label: '知识库', sub: '接入', icon: '📚', requiresAuth: true },
     { to: '/prompts', label: '提示词', sub: '收藏', icon: '✦', requiresAuth: true },

@@ -29,6 +29,13 @@ cd backend && ./start-dev.sh
 
 ## 变更记录
 
+### 2026-07-12 - 全屋设计户型工作台前端
+
+- 变更摘要：新增受登录保护的 `/home-design` 路由与导航；原生 SVG 户型画布（网格/墙体/房间/家具）、500ms 防抖自动保存，以及 AI 布局提案确认后再应用的右栏工作台。
+- 影响文件：`frontend/src/router/index.js`、`frontend/src/layouts/ModuleLayout.vue`、`frontend/src/api/homeDesign.js`、`frontend/src/views/HomeDesignView.vue`、`frontend/src/components/home-design/*`、`docs/setup.md`
+- 影响：登录用户可绘制户型、管理楼层/房间属性、请求并确认 AI 布局提案、提交按房间生成任务；不引入第三方绘图库；未改动 `frontend/package-lock.json`。
+- 验证：`cd frontend && npm run build` 通过。
+
 ### 2026-07-12 - 全屋后台按房间生成与积分预扣
 
 - 变更摘要：新增全屋生成任务服务与异步执行器；提交时按项数预扣积分，失败/取消未开始项退款；支持查询、取消、设当前采用版本与 ZIP 流式下载。
