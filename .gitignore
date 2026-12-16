@@ -1,19 +1,16 @@
-docker/server.env
-docker/qdrant.env
-
-# 前端本地环境（版本见 VITE_APP_VERSION，勿提交）
-frontend/.env
-frontend/.env.local
-
-# Maven 构建输出（含 *.class，勿提交）
-backend/target/
-
+# 本地依赖与构建产物
+node_modules/
+dist/
+target/
 *.class
 
+# 环境配置与凭据
 .env
 .env.*
 !.env.example
 *.env
+*-local.yml
+runtime-local.properties
 *.pem
 *.key
 *.p12

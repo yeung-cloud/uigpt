@@ -1,8 +1,0 @@
-[[targets]]
-name = 'local'
-cluster = 'local'
-
-[[targets]]
-name = 'tencent-cloud'
-cluster = 'tencent-cloud'
-cluster_id = 'cluster-nc9qm37v485t'
