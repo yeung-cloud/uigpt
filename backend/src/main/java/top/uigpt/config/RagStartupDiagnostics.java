@@ -66,16 +66,8 @@ public class RagStartupDiagnostics implements ApplicationRunner {
         }
     }
 
-    /** 未配置 / 已配置(***后缀)，避免日志泄露完整密钥 */
     private static String secretHint(String s) {
-        if (s == null || s.isBlank()) {
-            return "未配置";
-        }
-        String t = s.strip();
-        if (t.length() <= 4) {
-            return "已配置(长度" + t.length() + ")";
-        }
-        return "已配置(***" + t.substring(t.length() - 4) + ")";
+        return s == null || s.isBlank() ? "未配置" : "已配置";
     }
 
     /**

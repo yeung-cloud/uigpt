@@ -20,6 +20,8 @@ RUN npm run build
 FROM nginx:alpine
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --chmod=755 nginx/15-uigpt-upstream.envsh /docker-entrypoint.d/15-uigpt-upstream.envsh
 ENV BACKEND_HOST=uigpt-backend
 ENV BACKEND_PORT=8088
+ENV BACKEND_SCHEME=http
 EXPOSE 8080

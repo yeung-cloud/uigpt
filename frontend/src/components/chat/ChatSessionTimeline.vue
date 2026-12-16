@@ -31,6 +31,8 @@ const emit = defineEmits(['new-chat', 'open-conversation', 'conversations-mutate
 /** 右侧会话列表展开（默认收起，点击窄条进入） */
 const listOpen = ref(readListOpen())
 
+defineExpose({ open: () => { listOpen.value = true } })
+
 watch(listOpen, (open) => {
   try {
     localStorage.setItem(STORAGE_LIST_OPEN, open ? '1' : '0')
@@ -261,20 +263,6 @@ onUnmounted(() => {
     :class="{ 'srl--open': listOpen }"
     aria-label="会话与对话记录"
   >
-    <!-- 收起：贴右侧边条，与旧版左侧「窄轨」入口类似 -->
-    <button
-      v-if="!listOpen"
-      type="button"
-      class="srl-tab"
-      aria-label="打开对话记录侧栏"
-      title="对话记录"
-      @click="listOpen = true"
-    >
-      <span class="srl-tab-icon" aria-hidden="true">☰</span>
-      <span class="srl-tab-text">会话</span>
-    </button>
-
-    <!-- 展开：覆盖在聊天区上，侧栏从右侧滑入（布局对齐原左侧侧栏） -->
     <Transition name="srl-shell">
       <div v-if="listOpen" class="srl-shell" key="srl-shell">
         <div class="srl-scrim" aria-hidden="true" @click="listOpen = false" />
@@ -283,7 +271,7 @@ onUnmounted(() => {
           <div class="srl-noise" aria-hidden="true" />
           <div class="srl-body">
             <header class="srl-brand">
-              <span class="srl-brand-name">UI GPT</span>
+              <span class="srl-brand-name">对话记录</span>
               <button
                 type="button"
                 class="srl-icon-btn"
@@ -301,7 +289,7 @@ onUnmounted(() => {
             </header>
 
             <div class="srl-new-wrap">
-              <button type="button" class="srl-new-chat" aria-label="新建会话" title="新建会话" @click="emit('new-chat')">
+              <button type="button" class="srl-new-chat" aria-label="新建会话" title="新建会话" @click="listOpen = false; emit('new-chat')">
                 <span class="srl-new-plus" aria-hidden="true">+</span>
                 <span>新建会话</span>
               </button>
@@ -310,7 +298,7 @@ onUnmounted(() => {
             <div class="srl-divider" />
 
             <section class="srl-history">
-              <h3 class="srl-history-title">对话记录</h3>
+              <h3 class="srl-history-title">最近会话</h3>
               <div class="srl-history-scroll">
                 <TransitionGroup v-if="conversations.length" name="srlconv" tag="div" class="srl-conv-tg">
                   <button
@@ -391,7 +379,7 @@ onUnmounted(() => {
 
 <style scoped>
 .srl {
-  --srl-brand: #2dd4bf;
+  --srl-brand: var(--accent);
   --srl-drawer-w: min(276px, 88vw);
   position: absolute;
   inset: 0;
@@ -403,52 +391,6 @@ onUnmounted(() => {
   pointer-events: auto;
 }
 
-/* 右侧边条（不占主列宽度，与主区同一栅格内绝对定位） */
-.srl-tab {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 48px;
-  z-index: 2;
-  margin: 0;
-  padding: 16px 0;
-  border: none;
-  border-radius: 0;
-  border-left: 1px solid var(--chat-border);
-  background: color-mix(in srgb, var(--chat-topbar-bg) 94%, transparent);
-  color: var(--chat-fg-strong);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  pointer-events: auto;
-  transition: background 0.2s ease;
-  box-sizing: border-box;
-}
-
-.srl-tab:hover {
-  background: color-mix(in srgb, var(--chat-link-accent-fg) 12%, transparent);
-}
-
-.srl-tab-icon {
-  font-size: 1.1rem;
-  line-height: 1;
-  opacity: 0.85;
-}
-
-.srl-tab-text {
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  color: var(--chat-muted);
-}
-
-/* 覆盖层：左侧半透明遮罩 + 右侧侧栏（与原左侧 ChatSidebar 同一套背景与分隔） */
 .srl-shell {
   position: absolute;
   inset: 0;
@@ -778,7 +720,7 @@ onUnmounted(() => {
 
 .srl-conv--on::before {
   opacity: 1;
-  box-shadow: 0 0 12px rgba(45, 212, 191, 0.55);
+  box-shadow: none;
   transform: scaleY(1);
 }
 
@@ -879,7 +821,7 @@ onUnmounted(() => {
 }
 
 .srl-ctx-item--danger {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .srl-glass {
@@ -922,7 +864,7 @@ onUnmounted(() => {
 }
 
 .srl-modal-err {
-  color: #f87171;
+  color: var(--danger);
   font-size: 0.8rem;
   margin: 8px 0 0;
 }

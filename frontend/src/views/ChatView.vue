@@ -7,13 +7,13 @@ import { streamChat } from '../api/chat'
 import { fetchConversations, fetchConversationMessages } from '../api/conversations'
 import { getAxiosErrorMessage } from '../utils/httpError'
 import ChatComposerDock from '../components/chat/ChatComposerDock.vue'
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import ChatEmptyState from '../components/chat/ChatEmptyState.vue'
 import ChatGenImageCard from '../components/chat/ChatGenImageCard.vue'
 import ChatConversationInpaintOverlay from '../components/chat/ChatConversationInpaintOverlay.vue'
 import ChatProfileDrawer from '../components/chat/ChatProfileDrawer.vue'
 import SiteMailBell from '../components/site-mail/SiteMailBell.vue'
 import ChatSessionTimeline from '../components/chat/ChatSessionTimeline.vue'
-import { findSkillById } from '../constants/chatSkills'
 import {
   DEFAULT_FAST_FREEFORM_FAMILY,
   FAST_FREEFORM_FAMILY_IDS,
@@ -24,7 +24,6 @@ import { normalizeMessage, messagesToApiPayload } from '../utils/chatMessage'
 import { sessionTitleFromUserContent, firstUserLinePlain } from '../utils/sessionTitle'
 import { buildImageConversationContext } from '../utils/imageConversationContext'
 import {
-  VISION_PAYLOAD_SKILL_IDS,
   attachVisionImagesToLastUser,
   blobAttachmentsToImageParts,
 } from '../utils/chatVisionPayload'
@@ -82,15 +81,28 @@ function displayUrlFromConversationImagePayload(data) {
 const messages = ref([])
 /** 输入框旁参考图预览（object URL），发送后并入用户消息 */
 const composerAttachments = ref([])
-const selectedSkillId = ref('freeform')
 const input = ref('')
 const sending = ref(false)
+/** @type {AbortController | null} */
+let streamAbort = null
+const imageGenerationCancelled = ref(false)
 const error = ref('')
 /** 自由对话下检测到生图诉求时，提示本模式不自动出图 */
 const freeformNoImageHint = ref('')
 const FREEFORM_NO_IMAGE_HINT_TEXT =
-  '当前为自由对话模式：不提供自动生成图片功能，界面不会展示配图结果；以上为模型的文字回复。'
+  '如需生成图片，请前往「图片创作」。'
 const listRef = ref(null)
+const composer = ref(null)
+const timeline = ref(null)
+const starters = [
+  { icon: 'pen', title: '梳理设计思路', prompt: '帮我梳理一个设计方案，请先问我目标用户、使用场景和设计约束。' },
+  { icon: 'code', title: '读懂一段代码', prompt: '请帮我逐步解释下面的代码，并指出可以简化的地方。\n\n' },
+  { icon: 'brief', title: '撰写创作简报', prompt: '我需要写一份创作简报，请引导我整理目标、受众、视觉方向和交付物。' },
+]
+function chooseStarter(prompt) {
+  input.value = prompt
+  nextTick(() => composer.value?.focus())
+}
 /** @type {import('vue').Ref<number | null>} */
 const conversationId = ref(null)
 
@@ -139,8 +151,6 @@ function gallerySkillForMessage(m) {
   return 'mockup'
 }
 
-const inputPlaceholder = computed(() => findSkillById(selectedSkillId.value).placeholder)
-
 /** 已登录用户本轮流式对话预扣积分（与后端 ChatController#chatTurnCost 一致；访客为 0） */
 const composerChatTurnCost = computed(() =>
   auth.isAuthenticated ? chatTurnPointsCost(freeformDeepReasoning.value) : 0,
@@ -149,25 +159,6 @@ const composerChatTurnCost = computed(() =>
 const chatInsufficientPointsForSend = computed(
   () => auth.isAuthenticated && auth.points < composerChatTurnCost.value,
 )
-
-/** 输入框占位轮播（dedupe，至少 2 条才启用轮播） */
-const composerPlaceholderHints = computed(() => {
-  const primary = findSkillById(selectedSkillId.value).placeholder
-  const pool = [
-    primary,
-    '描述代码问题或需求',
-    '描述设计需求或上传代码文件'
-  ]
-  const seen = new Set()
-  const out = []
-  for (const t of pool) {
-    const s = String(t ?? '').trim()
-    if (!s || seen.has(s)) continue
-    seen.add(s)
-    out.push(s)
-  }
-  return out
-})
 
 const activeConversationId = computed(() => {
   const q = route.query.conversation
@@ -190,7 +181,7 @@ const topBarSessionTitle = computed(() => {
       return t || row.title
     }
   }
-  return '新对话'
+  return '多模态对话'
 })
 
 const topBarSessionTitleTooltip = computed(() => {
@@ -253,20 +244,20 @@ function revokeAllMessageBlobs() {
 }
 
 function newChat() {
+  stopGeneration()
   conversationId.value = null
   revokeComposerAttachments()
   revokeAllMessageBlobs()
   messages.value = []
   input.value = ''
-  selectedSkillId.value = 'freeform'
   router.replace({ path: '/chat', query: {} })
   error.value = ''
   freeformNoImageHint.value = ''
 }
 
-function logout() {
+async function logout() {
   profileOpen.value = false
-  auth.logout()
+  await auth.logout()
   conversationId.value = null
   messages.value = []
   sidebarList.value = []
@@ -358,6 +349,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopGeneration()
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onDocKeydown)
   revokeComposerAttachments()
@@ -374,7 +366,9 @@ watch(
 
 watch(
   () => ({ q: route.query.conversation, authed: auth.isAuthenticated }),
-  async ({ q, authed }) => {
+  async ({ q, authed }, _, onCleanup) => {
+    let current = true
+    onCleanup(() => { current = false })
     if (!authed) {
       conversationId.value = null
       if (q != null && q !== '') {
@@ -387,6 +381,7 @@ watch(
     }
     const id = Number(typeof q === 'string' ? q : Array.isArray(q) ? q[0] : '')
     if (Number.isNaN(id)) return
+    stopGeneration()
     error.value = ''
     freeformNoImageHint.value = ''
     try {
@@ -394,15 +389,18 @@ watch(
         fetchConversationMessages(id),
         fetchConversationImages(id, { offset: 0, limit: 200 }).catch(() => ({ data: [] })),
       ])
+      if (!current) return
       const msgs = msgRes.data.map((m) => ({
         ...normalizeMessage(m),
         _key: ++msgUid,
       }))
       applyConversationImages(msgs, imgRes.data || [])
+      revokeAllMessageBlobs()
       messages.value = msgs
       conversationId.value = id
       await scrollToEnd()
     } catch (e) {
+      if (!current) return
       error.value = getAxiosErrorMessage(e)
       router.replace({ path: '/chat', query: {} })
     }
@@ -556,7 +554,7 @@ async function confirmGenRegenerate() {
 
   closeGenRegenerateModal()
 
-  mockAbort.value = false
+  imageGenerationCancelled.value = false
   m.genCard = {
     ...m.genCard,
     phase: 'drawing',
@@ -760,7 +758,7 @@ async function runErnieImagePipeline(
   })
 
   m = touch()
-  if (!m || mockAbort.value) return
+  if (!m || imageGenerationCancelled.value) return
 
   m.genCard = {
     phase: 'done',
@@ -821,14 +819,9 @@ async function runImagePipeline(aiIdx, aspectKey, styleLabel, persistSkillId, us
   }
 }
 
-/** @type {AbortController | null} */
-let streamAbort = null
-/** 演示出图阶段中止（流结束后仍会跑 mock，需单独打断） */
-const mockAbort = ref(false)
-
 function stopGeneration() {
   streamAbort?.abort()
-  mockAbort.value = true
+  imageGenerationCancelled.value = true
 }
 
 async function send() {
@@ -862,16 +855,11 @@ async function send() {
   const history = [...snapshotBeforeSend, userMsg]
   messages.value = history
 
-  const skillSnap = findSkillById(selectedSkillId.value)
-  const dir = typeof skillSnap.directive === 'string' ? skillSnap.directive : ''
-  const skillContext = dir.trim() ? dir : undefined
-  const skillLabelForReply = skillSnap.label || ''
-
   const aiMsg = {
     role: 'assistant',
     content: '',
-    skillLabel: skillLabelForReply,
-    skillId: skillSnap.id,
+    skillLabel: '自由对话',
+    skillId: 'freeform',
     sortOrder: sortBase + 1,
     _key: ++msgUid,
   }
@@ -879,16 +867,15 @@ async function send() {
   const aiIdx = messages.value.length - 1
 
   sending.value = true
-  mockAbort.value = false
+  imageGenerationCancelled.value = false
   input.value = ''
-  streamAbort = new AbortController()
+  const controller = new AbortController()
+  streamAbort = controller
 
   try {
     let payload = messagesToApiPayload(messages.value.slice(0, -1))
     if (
-      auth.isAuthenticated &&
-      attachmentSnap.length > 0 &&
-      VISION_PAYLOAD_SKILL_IDS.includes(skillSnap.id)
+      auth.isAuthenticated && attachmentSnap.length > 0
     ) {
       const imageParts = await blobAttachmentsToImageParts(attachmentSnap, 4)
       if (imageParts.length > 0) {
@@ -896,9 +883,8 @@ async function send() {
       }
     }
     const streamExtras = {
-      skillContext,
-      skillId: skillSnap.id,
-      signal: streamAbort.signal,
+      skillId: 'freeform',
+      signal: controller.signal,
     }
     if (auth.isAuthenticated) {
       streamExtras.tierMode = 'fast'
@@ -912,10 +898,10 @@ async function send() {
       auth.isAuthenticated ? conversationId.value : undefined,
       {
         onDelta: (delta) => {
-          messages.value[aiIdx].content += delta
+          if (!controller.signal.aborted) messages.value[aiIdx].content += delta
         },
         onDone: async (cid) => {
-          if (auth.isAuthenticated && cid != null && !Number.isNaN(cid)) {
+          if (!controller.signal.aborted && auth.isAuthenticated && cid != null && !Number.isNaN(cid)) {
             conversationId.value = cid
             await loadSidebarConversations()
           }
@@ -928,12 +914,7 @@ async function send() {
       await auth.refreshMe()
     }
 
-    if (auth.isAuthenticated) {
-      void auth.refreshMe()
-    }
-
     if (
-      skillSnap.id === 'freeform' &&
       shouldShowFreeformNoImageHint({
         userText: contentForApi,
         assistantText: messages.value[aiIdx]?.content ?? '',
@@ -944,7 +925,7 @@ async function send() {
 
     streamAbort = null
   } catch (e) {
-    if (e?.name === 'AbortError') {
+    if (controller.signal.aborted || e?.name === 'AbortError') {
       error.value = ''
       return
     }
@@ -960,7 +941,7 @@ async function send() {
 }
 
 function onKeydown(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
     if (auth.isAuthenticated && auth.points < chatTurnPointsCost(freeformDeepReasoning.value)) return
     send()
@@ -980,7 +961,6 @@ function onConversationDeletedActive() {
 <template>
   <div class="ds-shell">
     <div class="ds-main ds-main--chat-flow">
-      <div class="ds-flow-bg" aria-hidden="true" />
       <header class="ds-topbar">
         <div class="ds-topbar-center">
           <span
@@ -996,12 +976,15 @@ function onConversationDeletedActive() {
             title="新建会话"
             @click="newChat"
           >
-            新建会话
+            <WorkspaceIcon name="plus" /><span>新建会话</span>
           </button>
         </div>
         <div class="ds-topbar-trailing">
+          <button v-if="auth.isAuthenticated" type="button" class="ds-history-btn"
+            aria-label="打开对话记录侧栏" title="对话记录" @click="timeline?.open()">
+            <WorkspaceIcon name="history" /><span>对话记录</span>
+          </button>
           <SiteMailBell />
-          <span v-if="auth.isAuthenticated" class="ds-points-chip" title="当前可用积分">积分 {{ auth.points }}</span>
           <div ref="profileWrapRef" class="ds-profile-wrap">
             <button
               type="button"
@@ -1011,7 +994,7 @@ function onConversationDeletedActive() {
               aria-label="个人中心"
               @click="toggleProfile"
             >
-              <span class="ds-profile-avatar">{{ auth.isAuthenticated ? auth.username.slice(0, 1).toUpperCase() : '?' }}</span>
+              <span class="ds-profile-avatar"><template v-if="auth.isAuthenticated">{{ auth.username.slice(0, 1).toUpperCase() }}</template><WorkspaceIcon v-else name="user" /></span>
               <span class="ds-profile-text">个人中心</span>
             </button>
             <ChatProfileDrawer
@@ -1030,9 +1013,9 @@ function onConversationDeletedActive() {
 
       <div class="ds-chat-stage">
         <div class="ds-chat-stage-row">
-          <div class="ds-chat-stage-main">
-            <template v-if="chatActive">
-              <div class="ds-chat-stage-fill">
+          <div class="ds-chat-stage-main" :class="{ 'ds-chat-stage-main--idle': !chatActive }">
+              <ChatEmptyState v-if="!chatActive" />
+              <div v-else class="ds-chat-stage-fill">
                 <div ref="listRef" class="ds-messages-scroll ds-messages-scroll--flow">
                   <div class="ds-messages-inner ds-messages-inner--flow">
                     <TransitionGroup name="flowmsg" tag="div" class="ds-flow-list">
@@ -1097,15 +1080,16 @@ function onConversationDeletedActive() {
                   </div>
                 </div>
               </div>
-              <footer class="ds-composer ds-composer--anchored">
+              <footer class="ds-composer">
                 <div v-if="freeformNoImageHint" class="ds-hint ds-hint--info" role="status">
                   <span class="ds-hint-text">{{ freeformNoImageHint }}</span>
                   <button type="button" class="ds-hint-dismiss" @click="freeformNoImageHint = ''">
                     知道了
                   </button>
                 </div>
-                <p v-if="error" class="ds-err">{{ error }}</p>
+                <p v-if="error" class="ds-err" role="alert">{{ error }}</p>
                 <ChatComposerDock
+                  ref="composer"
                   v-model="input"
                   v-model:attachments="composerAttachments"
                   v-model:fast-freeform-model-id="fastFreeformModelId"
@@ -1114,45 +1098,25 @@ function onConversationDeletedActive() {
                   :insufficient-points-for-send="chatInsufficientPointsForSend"
                   :sending="sending"
                   :is-streaming="sending"
-                  :input-placeholder="inputPlaceholder"
-                  :placeholder-hints="composerPlaceholderHints"
                   @send="send"
                   @stop="stopGeneration"
                   @keydown="onKeydown"
                 />
               </footer>
-            </template>
-            <template v-else>
-              <div class="ds-idle-stack">
-                <ChatEmptyState />
-                <footer class="ds-composer ds-composer--idle-centered">
-                  <div v-if="freeformNoImageHint" class="ds-hint ds-hint--info" role="status">
-                    <span class="ds-hint-text">{{ freeformNoImageHint }}</span>
-                    <button type="button" class="ds-hint-dismiss" @click="freeformNoImageHint = ''">
-                      知道了
-                    </button>
-                  </div>
-                  <p v-if="error" class="ds-err">{{ error }}</p>
-                  <ChatComposerDock
-                    v-model="input"
-                    v-model:attachments="composerAttachments"
-                    v-model:fast-freeform-model-id="fastFreeformModelId"
-                    v-model:freeform-deep-reasoning="freeformDeepReasoning"
-                    :show-fast-freeform-model-picker="auth.isAuthenticated"
-                    :insufficient-points-for-send="chatInsufficientPointsForSend"
-                    :sending="sending"
-                    :is-streaming="sending"
-                    :input-placeholder="inputPlaceholder"
-                    :placeholder-hints="composerPlaceholderHints"
-                    @send="send"
-                    @stop="stopGeneration"
-                    @keydown="onKeydown"
-                  />
-                </footer>
-              </div>
-            </template>
+              <section v-if="!chatActive" class="chat-starters" aria-label="建议提示词">
+                <h2>试试这些提问</h2>
+                <div class="chat-starter-grid">
+                  <button v-for="starter in starters" :key="starter.title" type="button" :disabled="Boolean(input.trim())"
+                    :title="input.trim() ? '清空草稿后可使用建议' : starter.prompt" @click="chooseStarter(starter.prompt)">
+                    <WorkspaceIcon :name="starter.icon" />
+                    <span>{{ starter.title }}</span>
+                    <WorkspaceIcon name="arrow" />
+                  </button>
+                </div>
+              </section>
           </div>
           <ChatSessionTimeline
+            ref="timeline"
             v-if="auth.isAuthenticated"
             :conversations="sidebarList"
             :active-conversation-id="activeConversationId"
@@ -1207,743 +1171,107 @@ function onConversationDeletedActive() {
 </template>
 
 <style scoped>
-.ds-shell {
-  display: flex;
-  min-height: 0;
-  height: 100%;
-  background: var(--chat-shell-bg);
-  color: var(--chat-fg);
-  max-width: 100%;
-  overflow-x: clip;
-}
-
-.ds-main {
-  flex: 1;
+.ds-shell, .ds-main, .ds-chat-stage, .ds-chat-stage-row, .ds-chat-stage-main, .ds-chat-stage-fill {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
   min-height: 0;
-  position: relative;
-  /* 聊天主列缩放（略收紧，避免气泡/标题过大）；窄屏用 100% 避免 vw + 内边距溢出 */
-  --ds-chat-scale: 1.06;
-  --ds-chat-col-max: min(920px, 72vw);
 }
-
-/* 对话流：动态浅色底（深色主题为低饱和纹理感） */
-.ds-main--chat-flow {
-  overflow: hidden;
-}
-
-.ds-flow-bg {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  background: var(--chat-flow-bg-base);
-}
-
-/* 顶栏必须高于下方聊天区，否则个人中心下拉超出顶栏边界后会被消息层盖住且无法点击 */
-.ds-main--chat-flow > .ds-topbar {
+.ds-shell { background: #fff; color: var(--text); }
+.ds-topbar {
   position: relative;
   z-index: 20;
-}
-
-.ds-main--chat-flow > .ds-chat-stage,
-.ds-main--chat-flow > .ds-composer {
-  position: relative;
-  z-index: 1;
-}
-
-.ds-topbar {
-  flex-shrink: 0;
-  height: 52px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 8px;
-  padding: 0 max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
-  border-bottom: 1px solid var(--chat-border);
-  background: var(--chat-topbar-bg);
-  backdrop-filter: blur(12px);
-  position: relative;
-}
-
-.ds-topbar-center {
-  grid-column: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  max-width: min(calc(100vw - 200px), 520px);
-}
-
-.ds-topbar-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--chat-muted);
-}
-
-.ds-topbar-title--session {
-  display: block;
-  min-width: 0;
-  flex: 1 1 auto;
-  max-width: min(42vw, 280px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.9375rem;
-  font-weight: 650;
-  color: var(--chat-fg-strong);
-  letter-spacing: 0.02em;
-}
-
-.ds-new-session-btn {
-  flex-shrink: 0;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--chat-border-strong);
-  background: var(--chat-btn-bg);
-  color: var(--chat-fg-strong);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.ds-new-session-btn:hover {
-  background: var(--chat-btn-bg-hover);
-  border-color: var(--chat-border-strong);
-}
-
-.ds-topbar-trailing {
-  grid-column: 3;
-  justify-self: end;
   display: flex;
+  flex: none;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  min-height: 58px;
+  padding: 0 clamp(16px, 3vw, 38px);
+  border-bottom: 1px solid var(--stroke);
+  background: white;
 }
-
-.ds-points-chip {
-  flex-shrink: 0;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--chat-border-strong);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--chat-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-/* 收起右侧栏时：顶栏「新建」与旧侧栏窄轨按钮一致 */
-.ds-profile-wrap {
-  position: relative;
-}
-
-.ds-profile-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--chat-profile-border);
-  background: var(--chat-profile-bg);
-  color: var(--chat-fg);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    border-color 0.15s;
-}
-
-.ds-profile-trigger:hover {
-  background: var(--chat-btn-bg-hover);
-  border-color: var(--chat-border-strong);
-}
-
-.ds-profile-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    var(--chat-avatar-gradient-start),
-    var(--chat-avatar-gradient-end)
-  );
-  color: var(--chat-send-fg);
-  font-weight: 700;
-  font-size: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.ds-profile-text {
-  padding-right: 4px;
-}
-
-.ds-chat-stage {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  align-items: stretch;
-  width: 100%;
-}
-
-.ds-chat-stage-row {
-  flex: 1;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  min-height: 0;
-  min-width: 0;
-  position: relative;
-}
-
+.ds-topbar-center, .ds-topbar-trailing { display: flex; align-items: center; gap: 10px; }
+.ds-topbar-center { min-width: 0; }
+.ds-topbar-title { min-width: 0; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 650; }
+.ds-new-session-btn, .ds-history-btn, .ds-profile-trigger { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 5px; min-height: 32px; border: 1px solid var(--stroke); border-radius: 6px; background: white; color: var(--text); font-size: 12px; cursor: pointer; }
+.ds-new-session-btn, .ds-history-btn { padding: 4px 8px; }
+.ds-new-session-btn svg, .ds-history-btn svg { width: 16px; height: 16px; }
+.ds-new-session-btn:hover, .ds-history-btn:hover, .ds-profile-trigger:hover { background: var(--chat-btn-bg); }
+.ds-profile-wrap { position: relative; }
+.ds-profile-trigger { border-radius: 20px; padding: 3px 8px 3px 3px; }
+.ds-profile-avatar { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--accent); color: white; font-weight: 700; }
+.ds-profile-avatar svg { width: 15px; height: 15px; }
+.ds-chat-stage-row { position: relative; }
 .ds-chat-stage-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+  --chat-gutter: clamp(20px, 4.6vw, 76px);
+  --chat-width: 984px;
 }
-
-.ds-chat-stage-fill {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/** 未发消息前：欢迎语 + 大号线路切换 + 输入框整体垂直居中 */
-.ds-idle-stack {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: calc(16px * var(--ds-chat-scale)) calc(20px * var(--ds-chat-scale))
-    calc(24px * var(--ds-chat-scale));
-  box-sizing: border-box;
-  gap: 0;
-  overflow-y: auto;
-}
-
-.ds-idle-hero {
-  flex-shrink: 0;
-  text-align: center;
-  padding: 0 calc(24px * var(--ds-chat-scale)) calc(20px * var(--ds-chat-scale));
-  max-width: calc(520px * var(--ds-chat-scale));
-  margin: 0 auto;
-  box-sizing: border-box;
-}
-
-.ds-idle-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  margin-bottom: calc(22px * var(--ds-chat-scale));
-  border-radius: 999px;
-  border: 1px solid var(--chat-border-strong);
-  background: var(--chat-panel);
-  flex-shrink: 0;
-}
-
-.ds-idle-mode-btn {
-  padding: 12px 28px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--chat-muted-2);
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    color 0.15s,
-    background 0.15s;
-}
-
-.ds-idle-mode-btn:hover {
-  color: var(--chat-fg);
-}
-
-.ds-idle-mode-btn--on {
-  background: var(--chat-mode-on-bg);
-  color: var(--chat-fg-strong);
-}
-
-.ds-welcome-title {
-  margin: 0 0 calc(12px * var(--ds-chat-scale));
-  font-size: calc(1.15rem * var(--ds-chat-scale));
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--chat-fg-strong);
-  line-height: 1.35;
-}
-
-.ds-idle-sub {
-  margin: 0 auto;
-  max-width: 28em;
-  font-size: calc(0.8125rem * var(--ds-chat-scale));
-  line-height: 1.55;
-  color: var(--chat-muted-3);
-}
-
-/* 居中对话流 + 细滚动条 */
-.ds-messages-scroll--flow {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(94, 225, 213, 0.25) transparent;
-}
-
-.ds-messages-scroll--flow::-webkit-scrollbar {
-  width: 5px;
-}
-
-.ds-messages-scroll--flow::-webkit-scrollbar-thumb {
-  background: rgba(94, 225, 213, 0.22);
-  border-radius: 999px;
-}
-
-.ds-messages-scroll--flow:hover::-webkit-scrollbar {
-  width: 8px;
-}
-
-.ds-messages-inner--flow {
-  max-width: var(--ds-chat-col-max);
-  width: 100%;
-  margin: 0 auto;
-  padding: calc(20px * var(--ds-chat-scale)) max(5vw, 16px)
-    calc(20px * var(--ds-chat-scale));
-  box-sizing: border-box;
-}
-
-.ds-flow-list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(18px * var(--ds-chat-scale));
-}
-
-/* 勿用 display:contents，否则 TransitionGroup 入场动画失效 */
-.ds-flow-turn {
-  width: 100%;
-}
-
-.flow-user-row {
-  display: flex;
-  justify-content: flex-end;
-  width: 100%;
-}
-
-.flow-user-bubble {
-  max-width: min(70vw, 560px);
-  padding: 12px 14px;
-  border-radius: 20px 20px 6px 20px;
-  background: linear-gradient(
-    145deg,
-    rgba(94, 225, 213, 0.18) 0%,
-    rgba(140, 160, 230, 0.12) 100%
-  );
-  border: 1px solid rgba(94, 225, 213, 0.22);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.08);
-}
-
-html[data-theme='light'] .flow-user-bubble {
-  background: linear-gradient(
-    145deg,
-    rgba(204, 251, 241, 0.85) 0%,
-    rgba(224, 231, 255, 0.65) 100%
-  );
-  border-color: rgba(13, 148, 136, 0.2);
-}
-
-.flow-userimgs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.flow-userimg-wrap {
+.ds-chat-stage-main--idle {
   display: block;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  transition: transform 0.28s cubic-bezier(0.34, 1.36, 0.64, 1);
+  overflow: auto;
+  padding: clamp(30px, 6.4vh, 74px) var(--chat-gutter) max(30px, env(safe-area-inset-bottom));
 }
+.ds-chat-stage-main--idle > * { max-width: var(--chat-width); margin-inline: auto; }
+.ds-chat-stage-main--idle .ds-composer { margin-top: 22px; }
+.ds-chat-stage-main:not(.ds-chat-stage-main--idle) .ds-composer { width: min(100%, calc(var(--chat-width) + 2 * var(--chat-gutter))); margin: 0 auto; padding: 8px var(--chat-gutter) max(18px, env(safe-area-inset-bottom)); }
+.ds-composer { flex: none; }
+.chat-starters { margin-top: 28px; }
+.chat-starters h2 { margin: 0 0 12px; color: var(--text-muted); font-size: 13px; font-weight: 600; }
+.chat-starter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.chat-starter-grid button { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 10px 14px; border: 1px solid var(--stroke); border-radius: 7px; background: white; color: var(--text); text-align: left; font-size: 14px; cursor: pointer; }
+.chat-starter-grid button:hover:enabled { border-color: #b5c4ef; background: #f6f8ff; }
+.chat-starter-grid button:disabled { color: var(--text-muted); cursor: default; }
+.chat-starter-grid svg { flex: none; width: 18px; color: var(--accent); }
+.chat-starter-grid svg:last-child { margin-left: auto; width: 14px; color: var(--text-muted); }
+.ds-messages-scroll { overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
+.ds-messages-inner { max-width: calc(var(--chat-width) + 2 * var(--chat-gutter)); margin: auto; padding: 26px var(--chat-gutter) 18px; }
+.ds-flow-list { display: flex; flex-direction: column; gap: 22px; }
+.flow-user-row { display: flex; justify-content: flex-end; }
+.flow-user-bubble { max-width: min(84%, 640px); padding: 12px 16px; background: var(--chat-user-bubble-bg); border-radius: 11px 11px 2px 11px; }
+.flow-userimgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+.flow-userimg { display: block; border-radius: 5px; width: 68px; height: 68px; object-fit: cover; }
+.flow-ai-col { max-width: 95%; }
+.flow-ai-pill { display: block; margin-bottom: 7px; color: var(--accent); font-size: 12px; font-weight: 650; }
+.flow-ai-text, .flow-user-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.75; }
+.flow-ai-textcard--pending, .flow-ai-loading { display: flex; align-items: center; gap: 6px; }
+.flow-ai-loading-dot { width: 5px; height: 5px; background: var(--accent); border-radius: 50%; animation: think .85s ease-in-out infinite alternate; }
+.flow-ai-loading-dot:nth-child(2) { animation-delay: .15s; }
+.flow-ai-loading-dot:nth-child(3) { animation-delay: .3s; }
+.flow-ai-loading-label { margin-left: 6px; color: var(--text-muted); font-size: 13px; }
+@keyframes think { to { opacity: .3; } }
+.flowmsg-enter-active { transition: opacity .16s, transform .16s; }
+.flowmsg-enter-from { opacity: 0; transform: translateY(5px); }
+.ds-hint { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 8px; background: var(--accent-dim); border-radius: 6px; color: var(--text); font-size: 13px; }
+.ds-hint-dismiss { flex: none; border: none; background: transparent; color: var(--accent); cursor: pointer; }
+.ds-err { color: var(--danger); font-size: 14px; }
+.gen-regen-backdrop { position: fixed; inset: 0; z-index: 24000; display: grid; place-items: center; padding: 20px; background: var(--chat-backdrop); }
+.gen-regen-panel { width: min(100%, 440px); padding: 24px; border-radius: 12px; background: white; box-shadow: var(--chat-panel-shadow); }
+.gen-regen-title { margin: 0 0 15px; font-size: 20px; }
+.gen-regen-label { display: block; margin-bottom: 7px; font-size: 14px; }
+.gen-regen-textarea { width: 100%; min-height: 100px; padding: 10px; border: 1px solid var(--chat-border-strong); border-radius: 6px; resize: vertical; }
+.gen-regen-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.gen-regen-btn { padding: 7px 13px; border: 1px solid var(--stroke); border-radius: 6px; color: var(--text); background: white; cursor: pointer; }
+.gen-regen-btn--primary { color: white; background: var(--accent); border-color: var(--accent); }
 
-.flow-userimg-wrap:hover {
-  transform: scale(1.08);
-  z-index: 2;
+@media (max-width: 760px) {
+  .ds-topbar { min-height: 44px; padding-inline: 15px; }
+  .ds-topbar-center, .ds-topbar-trailing { gap: 6px; }
+  .ds-profile-text, .ds-history-btn span { display: none; }
+  .ds-profile-trigger { padding: 3px; }
+  .ds-history-btn { width: 32px; }
+  .ds-chat-stage-main { --chat-gutter: 16px; }
+  .ds-chat-stage-main--idle { padding-top: 22px; }
+  .ds-chat-stage-main--idle .ds-composer { margin-top: 14px; }
+  .chat-starters { margin-top: 22px; }
 }
-
-.flow-userimg {
-  width: 72px;
-  height: 72px;
-  object-fit: cover;
-  display: block;
+@media (max-width: 600px) {
+  .chat-starter-grid { grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--stroke); }
+  .chat-starter-grid button { min-height: 45px; border: 0; border-bottom: 1px solid var(--stroke); border-radius: 0; padding: 8px 6px; }
 }
-
-.flow-user-text {
-  margin: 0;
-  font-size: calc(0.875rem * var(--ds-chat-scale));
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: rgba(28, 32, 38, 0.92);
-}
-
-html[data-theme='dark'] .flow-user-text {
-  color: rgba(235, 238, 245, 0.94);
-}
-
-.flow-ai-col {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  max-width: min(96%, 820px);
-}
-
-.flow-ai-pill {
-  align-self: flex-start;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: calc(0.65625rem * var(--ds-chat-scale));
-  font-weight: 700;
-  color: var(--chat-link-accent-fg);
-  background: rgba(94, 225, 213, 0.12);
-  border: 1px solid rgba(94, 225, 213, 0.22);
-}
-
-.flow-ai-textcard {
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--chat-border);
-  backdrop-filter: blur(12px);
-}
-
-html[data-theme='light'] .flow-ai-textcard {
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.flow-ai-textcard--pending {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-}
-
-.flow-ai-loading {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 0;
-}
-
-.flow-ai-loading-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--chat-link-accent-fg) 75%, transparent);
-  animation: flow-ai-dot-bounce 0.9s ease-in-out infinite both;
-}
-
-.flow-ai-loading-dot:nth-child(2) {
-  animation-delay: 0.12s;
-}
-
-.flow-ai-loading-dot:nth-child(3) {
-  animation-delay: 0.24s;
-}
-
-@keyframes flow-ai-dot-bounce {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.45;
-  }
-  40% {
-    transform: translateY(-5px);
-    opacity: 1;
-  }
-}
-
-.flow-ai-loading-label {
-  font-size: calc(0.8125rem * var(--ds-chat-scale));
-  font-weight: 500;
-  color: var(--chat-muted-2);
-  letter-spacing: 0.02em;
-}
-
-.flow-ai-text {
-  margin: 0;
-  font-size: calc(0.875rem * var(--ds-chat-scale));
-  line-height: 1.58;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--chat-fg);
-}
-
-/* TransitionGroup：消息入场 */
-.flowmsg-move {
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.flowmsg-enter-active {
-  transition:
-    opacity 0.45s ease-out,
-    transform 0.55s cubic-bezier(0.34, 1.25, 0.64, 1);
-}
-
-.flowmsg-enter-from[data-role='user'] {
-  opacity: 0;
-  transform: translate(18px, 22px) scale(0.96);
-}
-
-.flowmsg-enter-from[data-role='assistant'] {
-  opacity: 0;
-  transform: translate(-14px, 18px);
-}
-
-@media (max-width: 768px) {
-  .flow-user-bubble {
-    max-width: min(88vw, calc(100% - 8px));
-  }
-
-  .flow-ai-col {
-    max-width: 100%;
-    min-width: 0;
-  }
-}
-
-/* 全宽滚动条贴在视口右侧，内容仍居中 */
-.ds-messages-scroll {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.ds-messages-inner {
-  max-width: var(--ds-chat-col-max);
-  margin: 0 auto;
-  padding: calc(24px * var(--ds-chat-scale)) calc(20px * var(--ds-chat-scale))
-    calc(16px * var(--ds-chat-scale));
-  display: flex;
-  flex-direction: column;
-  gap: calc(16px * var(--ds-chat-scale));
-  box-sizing: border-box;
-}
-
-/* 底部输入区外层：为悬浮胶囊留出侧向与底部呼吸空间 */
-.ds-composer {
-  flex-shrink: 0;
-  width: 100%;
-  max-width: var(--ds-chat-col-max);
-  margin: 0 auto;
-  padding: 0 calc(12px * var(--ds-chat-scale)) calc(6px * var(--ds-chat-scale));
-  box-sizing: border-box;
-}
-
-.ds-composer--anchored {
-  margin-top: auto;
-}
-
-.ds-composer--idle-centered {
-  padding-bottom: calc(8px * var(--ds-chat-scale));
-  width: 100%;
-  max-width: var(--ds-chat-col-max);
-}
-
-.ds-hint {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(10px * var(--ds-chat-scale));
-  margin: 0 0 calc(10px * var(--ds-chat-scale));
-  padding: calc(10px * var(--ds-chat-scale)) calc(12px * var(--ds-chat-scale));
-  font-size: calc(0.78125rem * var(--ds-chat-scale));
-  border-radius: calc(10px * var(--ds-chat-scale));
-  border: 1px solid var(--chat-border-strong);
-  background: var(--chat-panel);
-  color: var(--chat-fg);
-}
-
-.ds-hint-text {
-  flex: 1;
-  min-width: 0;
-  line-height: 1.45;
-  color: var(--chat-muted);
-}
-
-.ds-hint-dismiss {
-  flex-shrink: 0;
-  margin: 0;
-  padding: calc(4px * var(--ds-chat-scale)) calc(10px * var(--ds-chat-scale));
-  font-size: calc(0.75rem * var(--ds-chat-scale));
-  border-radius: calc(8px * var(--ds-chat-scale));
-  border: 1px solid var(--chat-border);
-  background: var(--chat-btn-bg);
-  color: var(--chat-fg-strong);
-  cursor: pointer;
-}
-
-.ds-hint-dismiss:hover {
-  background: var(--chat-btn-bg-hover);
-}
-
-.ds-err {
-  margin: 0 0 calc(10px * var(--ds-chat-scale));
-  padding: 0 calc(8px * var(--ds-chat-scale));
-  font-size: calc(0.78125rem * var(--ds-chat-scale));
-  color: var(--chat-danger-fg);
-}
-
-@media (max-width: 768px) {
-  /* 桌面端放大阅读；手机宽度有限，保持 1rem 基准避免欢迎语/气泡/输入框突兀偏大 */
-  .ds-main {
-    --ds-chat-scale: 1;
-    --ds-chat-col-max: min(920px, 100%);
-  }
-
-  .ds-profile-text {
-    display: none;
-  }
-
-  .ds-topbar {
-    height: auto;
-    min-height: calc(52px + env(safe-area-inset-top, 0px));
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-
-  .ds-shell {
-    min-height: 0;
-    height: 100%;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-
-  .ds-messages-inner,
-  .ds-messages-inner--flow {
-    padding-left: max(calc(16px * var(--ds-chat-scale)), env(safe-area-inset-left, 0px));
-    padding-right: max(calc(16px * var(--ds-chat-scale)), env(safe-area-inset-right, 0px));
-  }
-
-  .ds-idle-stack {
-    padding-left: max(calc(16px * var(--ds-chat-scale)), env(safe-area-inset-left, 0px));
-    padding-right: max(calc(16px * var(--ds-chat-scale)), env(safe-area-inset-right, 0px));
-  }
-
-  .ds-composer,
-  .ds-composer--idle-centered {
-    padding-left: max(calc(10px * var(--ds-chat-scale)), env(safe-area-inset-left, 0px));
-    padding-right: max(calc(10px * var(--ds-chat-scale)), env(safe-area-inset-right, 0px));
-  }
-}
-
-/* 重新生成提示词（Teleport 至 body，仍随本组件 scoped） */
-.gen-regen-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 24000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
-}
-
-.gen-regen-panel {
-  width: min(100%, 440px);
-  padding: 20px 22px 18px;
-  border-radius: 16px;
-  border: 1px solid var(--chat-border-strong);
-  background: var(--chat-shell-bg);
-  color: var(--chat-fg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
-}
-
-.gen-regen-title {
-  margin: 0 0 14px;
-  font-size: 1.05rem;
-  font-weight: 600;
-}
-
-.gen-regen-label {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 0.8125rem;
-  color: var(--chat-muted-2);
-}
-
-.gen-regen-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 120px;
-  padding: 10px 12px;
-  margin-bottom: 16px;
-  border-radius: 12px;
-  border: 1px solid var(--chat-border);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--chat-fg);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  resize: vertical;
-  font-family: inherit;
-}
-
-html[data-theme='light'] .gen-regen-textarea {
-  background: rgba(15, 23, 42, 0.04);
-}
-
-.gen-regen-textarea:focus {
-  outline: none;
-  border-color: var(--chat-link-accent-fg);
-  box-shadow: 0 0 0 2px rgba(94, 225, 213, 0.2);
-}
-
-.gen-regen-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.gen-regen-btn {
-  padding: 8px 16px;
-  border-radius: 10px;
-  font-size: 0.875rem;
-  cursor: pointer;
-  border: 1px solid transparent;
-}
-
-.gen-regen-btn--ghost {
-  border-color: var(--chat-border);
-  background: transparent;
-  color: var(--chat-muted-2);
-}
-
-.gen-regen-btn--ghost:hover {
-  color: var(--chat-fg);
-  border-color: var(--chat-link-accent-fg);
-}
-
-.gen-regen-btn--primary {
-  border: none;
-  background: linear-gradient(135deg, var(--chat-link-accent-fg), rgba(94, 225, 213, 0.75));
-  color: #0f172a;
-  font-weight: 600;
-}
-
-.gen-regen-btn--primary:hover {
-  filter: brightness(1.06);
+@media (max-width: 380px) {
+  .ds-new-session-btn { width: 32px; }
+  .ds-new-session-btn span { display: none; }
 }
 </style>

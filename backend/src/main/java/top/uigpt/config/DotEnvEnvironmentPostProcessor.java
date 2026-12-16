@@ -50,6 +50,9 @@ public class DotEnvEnvironmentPostProcessor implements EnvironmentPostProcessor,
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+        if (!environment.getProperty("UIGPT_DOTENV_ENABLED", Boolean.class, true)) {
+            return;
+        }
         Path cwd = Paths.get(System.getProperty("user.dir", ".")).normalize();
         Path envFile = resolveDotEnvFile(cwd);
         if (envFile == null) {
@@ -167,6 +170,9 @@ public class DotEnvEnvironmentPostProcessor implements EnvironmentPostProcessor,
             String line;
             while ((line = r.readLine()) != null) {
                 String t = line.strip();
+                if (t.startsWith("export ")) {
+                    t = t.substring("export ".length()).stripLeading();
+                }
                 if (t.isEmpty() || t.startsWith("#")) {
                     continue;
                 }

@@ -226,8 +226,8 @@ function submitStrictEdit() {
   margin-top: 12px;
   padding: 14px;
   border-radius: 14px;
-  border: 1px solid var(--hd-border, #2a2d36);
-  background: #16181f;
+  border: 1px solid var(--hd-border, var(--stroke));
+  background: var(--bg-panel);
 }
 
 .hd-results-head {
@@ -241,13 +241,13 @@ function submitStrictEdit() {
 .hd-results-head h2 {
   margin: 0;
   font-size: 15px;
-  color: #e8ecf5;
+  color: var(--text);
 }
 
 .hd-muted {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #8b93a7;
+  color: var(--text-muted);
 }
 
 .hd-results-actions {
@@ -268,15 +268,15 @@ function submitStrictEdit() {
   gap: 2px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid #2a2d36;
-  background: #12141a;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
   font-size: 12px;
-  color: #9aa3b2;
+  color: #606d7c;
   min-width: 120px;
 }
 
 .hd-status-chip strong {
-  color: #e8ecf5;
+  color: var(--text);
   font-size: 13px;
 }
 
@@ -285,19 +285,19 @@ function submitStrictEdit() {
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: #292d38;
+  background: var(--stroke);
 }
 
 .hd-item-progress i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--hd-accent, #6d5dfc);
+  background: var(--hd-accent, var(--accent));
   transition: width 0.3s ease;
 }
 
 .hd-err {
-  color: #f07178;
+  color: var(--danger);
 }
 
 .hd-result-grid {
@@ -312,8 +312,8 @@ function submitStrictEdit() {
 
 .hd-card {
   border-radius: 12px;
-  border: 1px solid #2a2d36;
-  background: #12141a;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -323,15 +323,15 @@ function submitStrictEdit() {
 }
 
 .hd-card:focus-visible {
-  box-shadow: 0 0 0 2px var(--hd-accent, #6d5dfc);
+  box-shadow: 0 0 0 2px var(--hd-accent, var(--accent));
 }
 
 .hd-card.selected {
-  border-color: var(--hd-accent, #6d5dfc);
+  border-color: var(--hd-accent, var(--accent));
 }
 
 .hd-card.current {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hd-accent, #6d5dfc) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hd-accent, var(--accent)) 55%, transparent);
 }
 
 .hd-card-meta {
@@ -339,11 +339,11 @@ function submitStrictEdit() {
   flex-direction: column;
   gap: 2px;
   font-size: 12px;
-  color: #9aa3b2;
+  color: #606d7c;
 }
 
 .hd-card-meta strong {
-  color: #e8ecf5;
+  color: var(--text);
   font-size: 13px;
 }
 
@@ -351,7 +351,7 @@ function submitStrictEdit() {
   aspect-ratio: 4 / 3;
   border-radius: 10px;
   overflow: hidden;
-  background: #0e1015;
+  background: #f0f1f3;
 }
 
 .hd-card-preview img {
@@ -369,13 +369,13 @@ function submitStrictEdit() {
 .hd-edit-bar {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid #2a2d36;
+  border-top: 1px solid var(--stroke);
 }
 
 .hd-edit-hint {
   margin: 0 0 8px;
   font-size: 12px;
-  color: var(--hd-accent-hover, #a99dff);
+  color: var(--hd-accent-hover, #173780);
 }
 
 .hd-edit-row {
@@ -386,23 +386,23 @@ function submitStrictEdit() {
 .hd-edit-row input {
   flex: 1;
   border-radius: 10px;
-  border: 1px solid #2a2d36;
-  background: #12141a;
-  color: #e8ecf5;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  color: var(--text);
   padding: 10px 12px;
   font-size: 13px;
 }
 
 .hd-edit-row input:focus-visible {
-  outline: 2px solid var(--hd-accent, #6d5dfc);
+  outline: 2px solid var(--hd-accent, var(--accent));
   outline-offset: 1px;
 }
 
 .hd-btn {
   border-radius: 10px;
-  border: 1px solid #2a2d36;
-  background: #1e2130;
-  color: #e8ecf5;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 13px;
   padding: 8px 12px;
   cursor: pointer;
@@ -423,14 +423,15 @@ function submitStrictEdit() {
 }
 
 .hd-btn.primary {
-  background: var(--hd-accent, #6d5dfc);
+  color: white;
+  background: var(--hd-accent, var(--accent));
   border-color: transparent;
   white-space: nowrap;
 }
 
 .hd-btn.primary:hover:not(:disabled) {
-  background: var(--hd-accent-hover, #a99dff);
-  color: #12141a;
+  background: var(--hd-accent-hover, #173780);
+  color: white;
 }
 
 @media (max-width: 640px) {

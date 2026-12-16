@@ -474,12 +474,12 @@ void load()
 </script>
 
 <template>
-  <div class="adm">
-    <header class="adm-head">
+  <div class="adm library-page">
+    <header class="adm-head library-head">
       <div>
-        <h1 class="adm-title">用户管理</h1>
+        <h1 class="adm-title library-title">用户管理</h1>
       </div>
-      <button type="button" class="adm-btn adm-btn--primary" :disabled="loading || saving" @click="openCreate">
+      <button type="button" class="adm-btn adm-btn--primary library-primary" :disabled="loading || saving" @click="openCreate">
         新建用户
       </button>
     </header>
@@ -554,7 +554,7 @@ void load()
           </div>
         </label>
         <div class="adm-filter-actions">
-          <button type="button" class="adm-btn adm-btn--primary" :disabled="loading || saving" @click="applySearch">
+          <button type="button" class="adm-btn adm-btn--primary library-primary" :disabled="loading || saving" @click="applySearch">
             查询
           </button>
           <button type="button" class="adm-btn" :disabled="loading || saving" @click="resetFilters">重置</button>

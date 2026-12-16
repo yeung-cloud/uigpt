@@ -146,20 +146,10 @@ async function submit() {
   max-height: min(86vh, 720px);
   display: flex;
   flex-direction: column;
-  border-radius: 22px;
-  background: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(255, 255, 255, 0.05) 50%,
-    rgba(255, 255, 255, 0.03) 100%
-  );
-  background-color: rgba(22, 26, 36, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.04) inset,
-    0 28px 80px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(26px) saturate(1.2);
-  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--chat-panel-shadow);
   padding: 18px 20px 20px;
   overflow: hidden;
 }
@@ -176,16 +166,16 @@ async function submit() {
   margin: 0;
   font-size: 1.1rem;
   font-weight: 800;
-  color: rgba(248, 250, 252, 0.96);
+  color: var(--text);
 }
 
 .sm-close {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(226, 232, 240, 0.9);
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  color: var(--text);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -196,7 +186,7 @@ async function submit() {
   margin: 0 0 12px;
   font-size: 0.8125rem;
   line-height: 1.45;
-  color: rgba(203, 213, 225, 0.85);
+  color: var(--text-muted);
 }
 
 .sm-textarea {
@@ -205,9 +195,9 @@ async function submit() {
   min-height: 120px;
   resize: vertical;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.2);
-  color: rgba(248, 250, 252, 0.95);
+  border: 1px solid var(--stroke);
+  background: var(--bg-deep);
+  color: var(--text);
   font-size: 0.9375rem;
   line-height: 1.5;
   padding: 12px 14px;
@@ -227,7 +217,7 @@ async function submit() {
   border: 1px dashed rgba(148, 163, 184, 0.45);
   font-size: 0.8125rem;
   font-weight: 600;
-  color: rgba(186, 230, 253, 0.95);
+  color: var(--accent);
   cursor: pointer;
 }
 
@@ -248,7 +238,7 @@ async function submit() {
   height: 72px;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--stroke);
 }
 
 .sm-prev-img {
@@ -275,13 +265,13 @@ async function submit() {
 .sm-err {
   margin: 10px 0 0;
   font-size: 0.8125rem;
-  color: #fecaca;
+  color: var(--danger);
 }
 
 .sm-ok {
   margin: 10px 0 0;
   font-size: 0.8125rem;
-  color: #a7f3d0;
+  color: #0e6355;
 }
 
 .sm-foot {
@@ -306,14 +296,14 @@ async function submit() {
 }
 
 .sm-btn--ghost {
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(226, 232, 240, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--stroke);
 }
 
 .sm-btn--primary {
-  background: linear-gradient(135deg, #5ee1d5, #7ee8cb);
-  color: #042f2e;
+  background: var(--accent);
+  color: #fff;
 }
 
 .sm-fade-enter-active,

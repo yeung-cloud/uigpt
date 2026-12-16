@@ -1,4 +1,4 @@
-import http from './http'
+import http, { handleUnauthorized } from './http'
 import { NETWORK_TRY_LATER_ZH } from '../utils/httpError'
 
 /**
@@ -64,13 +64,8 @@ export async function streamChat(messages, conversationId, handlers, extras = {}
   })
 
   if (res.status === 401) {
-    const { useAuthStore } = await import('../stores/auth')
-    useAuthStore().logout()
-    const { default: router } = await import('../router')
-    if (router.currentRoute.value.path !== '/login') {
-      router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
-    }
-    throw new Error('登录已失效，请重新登录')
+    await handleUnauthorized(token)
+    throw new Error(token ? '登录已失效，请重新登录' : '请登录后再试')
   }
 
   if (res.status === 402) {

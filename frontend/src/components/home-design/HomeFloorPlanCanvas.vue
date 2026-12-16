@@ -583,11 +583,9 @@ onUnmounted(() => {
   flex: 0 0 620px;
   min-height: 620px;
   border-radius: 12px;
-  border: 1px solid var(--hd-border, #2a2d36);
+  border: 1px solid var(--hd-border, var(--stroke));
   overflow: hidden;
-  background:
-    radial-gradient(1200px 600px at 20% 0%, #2a2540 0%, transparent 55%),
-    linear-gradient(180deg, #16181f 0%, #12141a 100%);
+  background: var(--bg-deep);
 }
 
 .hd-canvas {
@@ -603,11 +601,11 @@ onUnmounted(() => {
 }
 
 .hd-canvas-bg {
-  fill: #14161c;
+  fill: #fcfcfd;
 }
 
 .hd-grid line {
-  stroke: #232733;
+  stroke: #d9dde3;
   stroke-width: 1;
 }
 
@@ -617,20 +615,20 @@ onUnmounted(() => {
 }
 
 .hd-cells rect.is-selected {
-  stroke: var(--hd-accent, #6d5dfc);
+  stroke: var(--hd-accent, var(--accent));
   stroke-width: 2;
 }
 
 .hd-select-rect {
-  fill: color-mix(in srgb, var(--hd-accent, #6d5dfc) 12%, transparent);
-  stroke: var(--hd-accent-hover, #a99dff);
+  fill: color-mix(in srgb, var(--hd-accent, var(--accent)) 12%, transparent);
+  stroke: var(--hd-accent-hover, #173780);
   stroke-width: 1;
   stroke-dasharray: 4 3;
   pointer-events: none;
 }
 
 .hd-room-label {
-  fill: #c9c4ff;
+  fill: #1b3987;
   font-size: 11px;
   text-anchor: middle;
   dominant-baseline: middle;
@@ -638,31 +636,31 @@ onUnmounted(() => {
 }
 
 .hd-door {
-  fill: #7dd3c0;
+  fill: #0d7862;
 }
 
 .hd-window {
-  fill: #6eb6ff;
+  fill: #3467b7;
 }
 
 .hd-stair {
-  fill: color-mix(in srgb, #f0b429 35%, transparent);
-  stroke: #f0b429;
+  fill: color-mix(in srgb, #ac6510 35%, transparent);
+  stroke: #ac6510;
   stroke-width: 1;
 }
 
 .hd-furniture rect {
-  fill: color-mix(in srgb, #9aa3b2 35%, transparent);
-  stroke: #9aa3b2;
+  fill: color-mix(in srgb, #606d7c 35%, transparent);
+  stroke: #606d7c;
   stroke-width: 1;
 }
 
 .hd-furniture rect.is-locked {
-  stroke: #f0b429;
+  stroke: #ac6510;
 }
 
 .hd-furniture rect.is-selected {
-  stroke: var(--hd-accent, #6d5dfc);
+  stroke: var(--hd-accent, var(--accent));
   stroke-width: 2;
 }
 
@@ -672,9 +670,9 @@ onUnmounted(() => {
   min-width: 88px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--hd-border, #2a2d36);
-  background: #1a1c24;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--hd-border, var(--stroke));
+  background: var(--bg-panel);
+  box-shadow: var(--chat-panel-shadow);
 }
 
 .hd-ctx-menu button {
@@ -683,7 +681,7 @@ onUnmounted(() => {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #e8ecf5;
+  color: var(--text);
   font-size: 13px;
   padding: 6px 10px;
   text-align: left;
@@ -691,7 +689,7 @@ onUnmounted(() => {
 }
 
 .hd-ctx-menu button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--hd-accent, #6d5dfc) 22%, #1a1c24);
+  background: color-mix(in srgb, var(--hd-accent, var(--accent)) 22%, var(--bg-panel));
 }
 
 .hd-ctx-menu button:disabled {

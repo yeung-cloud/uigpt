@@ -29,17 +29,16 @@ defineEmits(['edit', 'delete'])
 <style scoped>
 /* 参照提示词卡片约 120×80 量级时，本卡片为约 3× 面积：360×240，等比响应式 */
 .spl-card {
-  --spl-w: min(100%, 360px);
+  --spl-w: 100%;
   --spl-h: 240px;
   width: var(--spl-w);
   max-width: 100%;
   height: var(--spl-h);
   box-sizing: border-box;
   padding: 18px 18px 14px;
-  border-radius: 16px;
+  border-radius: 8px;
   border: 1px solid var(--chat-border-strong, #ffffff1a);
   background: var(--chat-panel, #242424);
-  box-shadow: var(--chat-panel-shadow, 0 16px 48px #00000073);
   display: flex;
   flex-direction: column;
   align-items: stretch;

@@ -1,7 +1,7 @@
 # 环境与部署
 
-1. 安装 JDK 17、Maven、Node.js 18+、MySQL 8+。
-2. 执行 `docs/schema-mysql.sql` 创建数据库与**全部业务表**（含知识库、图片工作台会话、站内信等；勿再执行已移除的 `backend/src/main/resources/db/*.mysql.sql` 拆脚本）。
+1. 安装 JDK 17、Maven、Node.js 22.12+ 的 22.x、MySQL 8 和 Redis 或 Valkey。
+2. 新库按[根 README](../README.md)执行初始化器，创建业务表和首个管理员。Miren 本机按[部署手册](miren.md)初始化。
 3. 配置后端环境变量：`DB_PORT`、`DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`（及可选 `DB_HOST`）、`UIGPT_JWT_SECRET`、对话密钥（如 `DASHSCOPE_API_KEY`；访客未登录对话可单独配置 `QIANWEN_API_KEY`，见 `application.yml` 的 `uigpt.guest-chat`）等；`backend/config/uigpt-local.yml` 勿写入数据库密码（见根目录 `README.md`）。
 4. 启动 `backend` 与 `frontend`；开发时前端通过 Vite 将 `/api` 代理到 `http://localhost:8088`。
 
@@ -24,12 +24,12 @@ cd backend && ./start-dev.sh
 
 1. **MySQL 已启动**，与后端**网络互通**（防火墙 / 安全组放行数据库端口）。
 2. 环境变量 **`DB_URL`**（或 **`DB_HOST`、`DB_PORT`、`DB_NAME`**）及 **`DB_USERNAME`、`DB_PASSWORD`** 与实例一致；密码为空时勿遗漏配置项。
-3. 已执行 **`docs/schema-mysql.sql`** 创建库表（含 **`chat_conversations`、`chat_messages`、`knowledge_bases`** 等）。若是**已有库升级**，请再执行 **`docs/migrate-incremental-columns.sql`**（可重复执行），否则会缺列（例如 **`studio_channel`**、**`knowledge_documents.knowledge_base_id`**）导致会话列表或知识库 500。
+3. 已执行 **`docs/schema-mysql.sql`** 创建库表（含 **`chat_conversations`、`chat_messages`、`knowledge_bases`** 等）。若是**已有库升级**，先比对实际列与基线，审查历史增量脚本中的清理语句，按需补齐缺列（例如 **`studio_channel`**、**`knowledge_documents.knowledge_base_id`**）。缺列可能导致会话列表或知识库返回 500。
 4. **Docker** 内后端访问宿主机 MySQL 时，主机名常用 **`host.docker.internal`**（Linux 需额外配置）；在 **`server.env`**（或等价挂载配置）中写入正确账号密码并重启容器。
 
 ## 全屋设计与图片工作台改造（上线说明）
 
-**升级顺序（已有库）：** 先执行 `docs/schema-mysql.sql`（新库）或 `docs/migrate-incremental-columns.sql`（已有库可重复执行）→ 重启后端 → 部署前端 `dist`。
+已有库升级前先备份，按实际结构审查增量语句，再构建并部署应用。历史脚本含 DELETE，日常启动与 Miren 初始化均跳过该脚本。
 
 **新增能力：**
 
@@ -76,7 +76,7 @@ cd backend && ./start-dev.sh
 
 - 变更摘要：生成项新增持久化阶段进度（排队、准备结构提示词、调用上游、保存、完成），前端按项展示百分比与进度条；房间效果图改为绑定该房间所属楼层，鸟瞰图携带每层完整的格子/门窗/楼梯/房间数据，并将户型声明为不可改变的硬约束。
 - 结果交互：严格保真编辑记录来源图，展示层在原卡片位置替换为最新编辑版本，其他房间/鸟瞰卡片顺序和图片不变；新增「查看」大图预览；结果图网格独立滚动，画布默认使用「选择」工具。
-- 数据库：新库使用更新后的 `schema-mysql.sql`；已有库须再次执行可重复的 `docs/migrate-incremental-columns.sql`，补齐 `home_design_generation_items.source_item_id` 与 `progress_percent`。
+- 数据库：新库使用更新后的 `schema-mysql.sql`；已有库需核对并按需补齐 `home_design_generation_items.source_item_id` 与 `progress_percent`。
 - 影响文件：`HomeDesignPromptBuilder.java`、`HomeDesignGenerationRunner.java`、`HomeDesignGenerationService.java`、`HomeDesignGenerationItem*.java`、`HomeGenerationResults.vue`、`HomeDesignView.vue`、`HomeFloorPlanCanvas.vue`、两份 SQL、相关单测。
 - 验证：`cd backend && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=$JAVA_HOME/bin:$PATH mvn -Dtest=HomeDesignGenerationServiceTest,HomeDesignPromptBuilderTest test` → 7 tests passed；`cd frontend && npm run build` 通过。
 

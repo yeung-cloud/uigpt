@@ -377,8 +377,8 @@ function toggle(key) {
   gap: 10px;
   padding: 14px;
   border-radius: 12px;
-  border: 1px solid var(--hd-border, #2a2d36);
-  background: color-mix(in srgb, #1a1c24 92%, var(--hd-accent, #6d5dfc));
+  border: 1px solid var(--hd-border, var(--stroke));
+  background: var(--bg-panel);
   overflow: auto;
   max-height: 100%;
 }
@@ -394,40 +394,40 @@ function toggle(key) {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: #e8ecf5;
+  color: var(--text);
 }
 
 .hd-save {
   font-size: 11px;
-  color: #8b93a7;
+  color: var(--text-muted);
 }
 
 .hd-save[data-state='saved'] {
-  color: #7dd3c0;
+  color: #0d7862;
 }
 
 .hd-save[data-state='error'] {
-  color: #f07178;
+  color: var(--danger);
 }
 
 .hd-save[data-state='saving'] {
-  color: var(--hd-accent-hover, #a99dff);
+  color: var(--hd-accent-hover, #173780);
 }
 
 .hd-muted {
   margin: 0;
   font-size: 12px;
-  color: #8b93a7;
+  color: var(--text-muted);
 }
 
 .hd-paint-hint {
   margin: 0;
   font-size: 12px;
-  color: var(--hd-accent-hover, #a99dff);
+  color: var(--hd-accent-hover, #173780);
 }
 
 .hd-sec {
-  border-top: 1px solid #2a2d36;
+  border-top: 1px solid var(--stroke);
   padding-top: 8px;
 }
 
@@ -436,7 +436,7 @@ function toggle(key) {
   text-align: left;
   background: none;
   border: none;
-  color: #c9c4ff;
+  color: #1b3987;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -455,15 +455,15 @@ function toggle(key) {
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: #9aa3b2;
+  color: #606d7c;
 }
 
 .hd-sec-body input[type='text'],
 .hd-sec-body textarea {
   border-radius: 8px;
-  border: 1px solid #2a2d36;
-  background: #12141a;
-  color: #e8ecf5;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  color: var(--text);
   padding: 7px 9px;
   font-size: 13px;
 }
@@ -482,23 +482,23 @@ function toggle(key) {
 
 .hd-chip {
   border-radius: 8px;
-  border: 1px solid #2a2d36;
-  background: #12141a;
-  color: #c5cad6;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 12px;
   padding: 4px 8px;
   cursor: pointer;
 }
 
 .hd-chip.active {
-  border-color: var(--hd-accent, #6d5dfc);
-  color: #e8ecf5;
-  background: color-mix(in srgb, var(--hd-accent, #6d5dfc) 22%, #12141a);
+  border-color: var(--hd-accent, var(--accent));
+  color: var(--text);
+  background: color-mix(in srgb, var(--hd-accent, var(--accent)) 22%, var(--bg-panel));
 }
 
 .hd-chip-add {
   border-style: dashed;
-  color: var(--hd-accent-hover, #a99dff);
+  color: var(--hd-accent-hover, #173780);
 }
 
 .hd-chip-add:disabled {
@@ -508,9 +508,9 @@ function toggle(key) {
 
 .hd-btn {
   border-radius: 8px;
-  border: 1px solid #2a2d36;
-  background: #1e2130;
-  color: #e8ecf5;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 13px;
   padding: 8px 12px;
   cursor: pointer;
@@ -522,13 +522,14 @@ function toggle(key) {
 }
 
 .hd-btn.primary {
-  background: var(--hd-accent, #6d5dfc);
+  color: white;
+  background: var(--hd-accent, var(--accent));
   border-color: transparent;
 }
 
 .hd-btn.primary:hover:not(:disabled) {
-  background: var(--hd-accent-hover, #a99dff);
-  color: #12141a;
+  background: var(--hd-accent-hover, #173780);
+  color: white;
 }
 
 .hd-btn.ghost {
@@ -546,8 +547,8 @@ function toggle(key) {
   overflow: auto;
   padding: 8px;
   border-radius: 8px;
-  background: #12141a;
-  color: #c5cad6;
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-word;

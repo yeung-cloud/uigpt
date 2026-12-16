@@ -1,12 +1,12 @@
 import http from './http'
 
 export function login(username, password) {
-  return http.post('/login', { username, password })
+  return http.post('/login', { username, password }, { sessionAuth: false })
 }
 
 /** @param {{ realName: string, phone: string, registeredDate: string, newPassword: string, confirmNewPassword: string }} body */
 export function forgotPasswordReset(body) {
-  return http.post('/forgot-password/reset', body)
+  return http.post('/forgot-password/reset', body, { sessionAuth: false })
 }
 
 export function fetchRegisterOptions() {
@@ -40,7 +40,7 @@ export function register(body) {
     captchaCode: body.captchaCode,
   }
   if (body.recaptchaToken) payload.recaptchaToken = body.recaptchaToken
-  return http.post('/register', payload)
+  return http.post('/register', payload, { sessionAuth: false })
 }
 
 export function fetchMe() {
@@ -48,8 +48,11 @@ export function fetchMe() {
 }
 
 /** 服务端将当前 Token 写入 Redis 黑名单；登出后应再清空本地存储。 */
-export function logout() {
-  return http.post('/logout')
+export function logout(token) {
+  return http.post('/logout', null, {
+    headers: { Authorization: `Bearer ${token}` },
+    sessionAuth: false,
+  })
 }
 
 /** @param {{ oldPassword: string, newPassword: string }} body */

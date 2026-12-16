@@ -763,10 +763,10 @@ function openConversation(id) {
   router.push({ path: '/chat', query: { conversation: String(id) } })
 }
 
-function logout() {
+async function logout() {
   profileOpen.value = false
-  auth.logout()
-  void router.push('/login')
+  await auth.logout()
+  await router.replace('/login')
 }
 
 function toggleProfile(e) {
@@ -1669,15 +1669,17 @@ function setOutpaintAllDirs() {
   outpaintDirs.value = { t: v, r: v, b: v, l: v }
 }
 
+function resizeInpaintCanvas() {
+  if (canvasPhase.value === 'edit-inpaint') initInpaintCanvas()
+}
+
 onMounted(async () => {
   loadLocalPresets()
   await bootstrapFreshImageSessionOnEnter()
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onDocKeydown)
   document.addEventListener('pointerup', clearSliderTip)
-  window.addEventListener('resize', () => {
-    if (canvasPhase.value === 'edit-inpaint') initInpaintCanvas()
-  })
+  window.addEventListener('resize', resizeInpaintCanvas)
 })
 
 /** 若路由将来对图片页使用 keep-alive，再次显示时需重新 bootstrap（避免沿用缓存会话） */
@@ -1697,6 +1699,7 @@ onUnmounted(() => {
   currentSessionId.value = null
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onDocKeydown)
+  window.removeEventListener('resize', resizeInpaintCanvas)
   document.removeEventListener('pointerup', clearSliderTip)
 })
 </script>
@@ -1755,6 +1758,7 @@ onUnmounted(() => {
               :key="t.id"
               type="button"
               class="ig-tool"
+              :aria-pressed="activeTool === t.id"
               :class="{ 'ig-tool--active': activeTool === t.id }"
               :title="t.label"
               @click="selectTool(t.id)"
@@ -1864,8 +1868,8 @@ onUnmounted(() => {
           @drop.prevent="onCanvasDrop"
         >
           <div v-if="!studioChatMessages.length" class="ig-thread-empty" @dragover.prevent @drop.prevent="onCanvasDrop">
-            <p class="ig-thread-empty-title">图片创作</p>
-            <p class="ig-thread-empty-desc">在底部输入描述并发送；可拖拽图片到此处作为参考。</p>
+            <h1 class="ig-thread-empty-title">开始图片创作</h1>
+            <p class="ig-thread-empty-desc">输入画面描述，或拖入参考图。也可以选择下方示例开始编辑。</p>
             <div class="ig-examples">
               <button v-for="ex in examplePrompts" :key="ex" type="button" class="ig-ex-pill" @click="applyExample(ex)">
                 {{ ex }}
@@ -2030,7 +2034,7 @@ onUnmounted(() => {
             <div v-if="referenceImages.length && activeTool === 'img2img'" class="ig-ref-strip">
               <div v-for="(r, i) in referenceImages" :key="i" class="ig-ref-item">
                 <img :src="r.url" alt="" />
-                <button type="button" class="ig-ref-x" @click="removeRef(i)">×</button>
+                <button type="button" class="ig-ref-x" :aria-label="`移除参考图 ${i + 1}`" @click="removeRef(i)">×</button>
               </div>
             </div>
             <div class="ig-dock-inner">
@@ -2082,6 +2086,7 @@ onUnmounted(() => {
                 <textarea
                   v-model="prompt"
                   class="ig-textarea ig-textarea--dock"
+                  aria-label="图片描述"
                   rows="2"
                   :disabled="canvasPhase === 'generating'"
                   :placeholder="
@@ -2835,15 +2840,17 @@ onUnmounted(() => {
 }
 
 .ig-thread-empty {
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 40px 16px 24px;
-  text-align: center;
+  max-width: 760px;
+  margin: clamp(16px, 5vh, 56px) auto;
+  padding: clamp(18px, 3vw, 40px);
+  text-align: left;
+  border-left: 3px solid var(--accent);
 }
 
 .ig-thread-empty-title {
-  margin: 0 0 8px;
-  font-size: 1.125rem;
+  margin: 0 0 12px;
+  letter-spacing: -.045em;
+  font-size: clamp(1.6rem, 3.5vw, 3rem);
   font-weight: 750;
   color: var(--chat-fg-strong);
 }
@@ -2873,9 +2880,8 @@ onUnmounted(() => {
   max-width: min(92%, 720px);
   padding: 12px 14px 10px;
   border-radius: 16px 16px 4px 16px;
-  background: linear-gradient(145deg, #1e293b, #0f172a);
-  color: #f8fafc;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  background: var(--chat-user-bubble-bg);
+  color: var(--text);
   border: 1px solid color-mix(in srgb, var(--chat-border-strong) 55%, transparent);
 }
 
@@ -2890,7 +2896,7 @@ onUnmounted(() => {
 .ig-msg-user-meta {
   margin: 8px 0 0;
   font-size: 0.68rem;
-  color: color-mix(in srgb, #f8fafc 55%, transparent);
+  color: var(--text-muted);
   letter-spacing: 0.02em;
 }
 
@@ -3223,7 +3229,7 @@ onUnmounted(() => {
 }
 
 .ig-tool-cap--on {
-  color: #fff;
+  color: var(--accent);
 }
 
 /* —— 画布区 —— */
@@ -3331,7 +3337,7 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  justify-content: center;
+  justify-content: flex-start;
   position: relative;
   z-index: 1;
   max-width: 640px;
@@ -3342,9 +3348,9 @@ onUnmounted(() => {
   max-width: 100%;
   min-height: 32px;
   padding: 6px 14px;
-  border-radius: 20px;
-  border: none;
-  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
   color: var(--ig-muted-60);
   font-size: 12px;
   font-weight: 600;
@@ -3358,8 +3364,8 @@ onUnmounted(() => {
 }
 
 .ig-ex-pill:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--accent-dim);
+  color: var(--accent);
   transform: translateY(-1px);
 }
 
@@ -3822,7 +3828,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.42);
+  color: var(--text-muted);
 }
 
 .ig-aspect-svg {
@@ -3857,7 +3863,7 @@ onUnmounted(() => {
   border-radius: 8px;
   font-size: 11px;
   line-height: 1.45;
-  color: rgba(251, 191, 36, 0.92);
+  color: #7b530a;
   background: rgba(251, 191, 36, 0.08);
   border: 1px solid rgba(251, 191, 36, 0.18);
 }
@@ -3937,7 +3943,7 @@ onUnmounted(() => {
   margin: 8px 0 0;
   font-size: 11px;
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-muted);
 }
 
 .ig-model-hint strong {
@@ -3969,7 +3975,7 @@ onUnmounted(() => {
 
 .ig-slider-labels--sm {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-muted);
 }
 
 .ig-brand-slider {
@@ -4025,7 +4031,7 @@ onUnmounted(() => {
   padding-left: 18px;
   font-size: 10px;
   line-height: 1.55;
-  color: rgba(255, 255, 255, 0.44);
+  color: var(--text-muted);
   list-style: disc;
 }
 
@@ -4042,7 +4048,7 @@ onUnmounted(() => {
   margin: 5px 0 0;
   font-size: 10px;
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.42);
+  color: var(--text-muted);
 }
 
 .ig-quality-res:first-of-type {
@@ -4050,7 +4056,7 @@ onUnmounted(() => {
 }
 
 .ig-quality-res strong {
-  color: rgba(255, 255, 255, 0.58);
+  color: var(--text-muted);
   font-weight: 700;
 }
 
@@ -4624,16 +4630,16 @@ onUnmounted(() => {
   padding: 0 10px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(26, 26, 30, 0.9);
-  color: #fff;
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   flex-shrink: 0;
 }
 .ig-dock-adv-btn:hover:not(:disabled) {
-  border-color: rgba(94, 225, 213, 0.28);
-  background: rgba(34, 34, 40, 0.92);
+  border-color: rgba(0, 47, 167, 0.28);
+  background: var(--accent-dim);
 }
 .ig-dock-adv-btn:disabled {
   opacity: 0.45;
@@ -4662,7 +4668,7 @@ onUnmounted(() => {
   background: rgba(0, 0, 0, 0.2);
 }
 .ig-sess-cell--on {
-  border-color: rgba(94, 225, 213, 0.55);
+  border-color: rgba(0, 47, 167, 0.55);
 }
 .ig-sess-cell-img {
   width: 100%;
@@ -4690,7 +4696,7 @@ onUnmounted(() => {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
-  scrollbar-color: rgba(94, 225, 213, 0.22) transparent;
+  scrollbar-color: rgba(0, 47, 167, 0.22) transparent;
   border-bottom: 1px solid var(--ig-divider-soft);
 }
 
@@ -4698,7 +4704,7 @@ onUnmounted(() => {
   width: 6px;
 }
 .ig-studio-chat-scroll::-webkit-scrollbar-thumb {
-  background: rgba(94, 225, 213, 0.2);
+  background: rgba(0, 47, 167, 0.2);
   border-radius: 999px;
 }
 
@@ -4740,10 +4746,10 @@ onUnmounted(() => {
   border-radius: 20px 20px 6px 20px;
   background: linear-gradient(
     145deg,
-    rgba(94, 225, 213, 0.18) 0%,
+    rgba(0, 47, 167, 0.18) 0%,
     rgba(140, 160, 230, 0.12) 100%
   );
-  border: 1px solid rgba(94, 225, 213, 0.22);
+  border: 1px solid rgba(0, 47, 167, 0.22);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.08);
 }
 
@@ -5540,15 +5546,29 @@ html[data-theme='light'] .ig-studio-ai-bubble:not(.ig-studio-ai-bubble--err) {
 }
 
 @media (max-width: 720px) {
-  .ig-topbar-center {
-    display: none;
-  }
+  .ig-topbar { grid-template-columns: auto 1fr auto; }
+  .ig-topbar-center { justify-content: flex-start; }
+  .ig-topbar-center button { padding: 6px 8px; }
   .ig-profile-txt {
     display: none;
   }
-  .ig-body {
-    flex-direction: column;
+  .ig-body { padding-right: 32px; }
+  .ig-chat-shell {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 32px;
+    background: var(--bg-panel);
   }
+  .ig-chat-shell--open { width: min(100%, 320px); }
+  .ig-chat-shell--open .ig-chat-panel-track { flex: 1; width: auto; min-width: 0; }
+  .ig-chat-edge-btn { width: 32px; min-width: 32px; }
+  .ig-dock { padding: 10px 8px max(10px, env(safe-area-inset-bottom)); }
+  .ig-thread-empty { padding: 16px; }
+  .ig-dock-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .ig-dock-selectors { grid-column: 1 / -1; flex-wrap: wrap; gap: 4px; }
+  .ig-prompt-composer { min-width: 0; }
+  .ig-textarea--dock { width: 100%; }
+
   .ig-tool-strip-inner {
     flex-wrap: nowrap;
     justify-content: flex-start;

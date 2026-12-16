@@ -44,11 +44,10 @@ function openConversation(id) {
 </script>
 
 <template>
-  <div class="history-layout">
-    <header class="top">
+  <div class="history-layout library-page">
+    <header class="top library-head">
       <div class="brand">
-        <span class="dot" />
-        <span class="title">对话记录</span>
+        <h1 class="title library-title">对话记录</h1>
       </div>
       <nav class="nav-actions">
         <RouterLink class="btn-ghost link-plain" to="/chat">返回对话</RouterLink>
@@ -58,7 +57,7 @@ function openConversation(id) {
 
     <p v-if="loading" class="muted">加载中…</p>
     <p v-else-if="error" class="err">{{ error }}</p>
-    <ul v-else-if="list.length === 0" class="muted empty">暂无保存的对话，去首页开始聊天即可自动保存。</ul>
+    <p v-else-if="list.length === 0" class="muted empty library-empty">暂无保存的对话，去首页开始聊天即可自动保存。</p>
     <ul v-else class="conv-list">
       <li v-for="c in list" :key="c.id">
         <button type="button" class="conv-row" @click="openConversation(c.id)">
@@ -71,23 +70,6 @@ function openConversation(id) {
 </template>
 
 <style scoped>
-.history-layout {
-  min-height: 100vh;
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 52px 56px 2rem 1rem;
-  padding-left: max(1rem, env(safe-area-inset-left, 0px));
-  /* 右侧为全局主题按钮留出空间；刘海屏再取更大值 */
-  padding-right: max(56px, env(safe-area-inset-right, 0px));
-  padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px) + 1rem);
-}
-
-@media (max-width: 768px) {
-  .history-layout {
-    padding-top: max(3rem, env(safe-area-inset-top, 0px) + 2.25rem);
-  }
-}
-
 .top {
   display: flex;
   align-items: center;
@@ -107,13 +89,6 @@ function openConversation(id) {
   gap: 0.6rem;
 }
 
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 14px rgba(94, 225, 213, 0.6);
-}
 
 .title {
   font-weight: 700;
@@ -152,7 +127,7 @@ function openConversation(id) {
 
 .btn-ghost:hover {
   color: var(--text);
-  border-color: rgba(94, 225, 213, 0.35);
+  border-color: var(--accent);
 }
 
 .muted {
@@ -190,7 +165,7 @@ function openConversation(id) {
   padding: 0.85rem 1rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--stroke);
-  background: rgba(18, 22, 32, 0.55);
+  background: var(--bg-panel);
   color: var(--text);
   cursor: pointer;
   text-align: left;
@@ -201,8 +176,8 @@ function openConversation(id) {
 }
 
 .conv-row:hover {
-  border-color: rgba(94, 225, 213, 0.22);
-  background: rgba(94, 225, 213, 0.06);
+  border-color: var(--accent);
+  background: var(--accent-dim);
 }
 
 .conv-title {

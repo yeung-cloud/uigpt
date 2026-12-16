@@ -7,3 +7,23 @@ config/runtime-local.properties
 # Maven 构建输出（勿提交 .class / 复制到 target 的资源）
 /target/
 *.class
+
+# Miren uploads this directory using its own .gitignore as the root.
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+*.ppk
+.ssh/
+.aws/
+.npmrc
+settings.xml
+*.log
+.idea/
+.vscode/

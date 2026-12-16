@@ -37,9 +37,6 @@ export async function blobAttachmentsToImageParts(attachments, maxCount = 4) {
   return parts
 }
 
-/** 允许附件且走后端识图预分析（当前仅自由对话） */
-export const VISION_PAYLOAD_SKILL_IDS = ['freeform']
-
 /**
  * @param {Array<{ role: string, content?: string, images?: { url: string }[] }>} payload
  * @param {{ url: string }[]} imageParts

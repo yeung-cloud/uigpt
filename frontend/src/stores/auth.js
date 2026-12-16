@@ -33,8 +33,14 @@ export const useAuthStore = defineStore('auth', () => {
     else localStorage.removeItem(USER_KEY)
   }
 
+  function sessionMatches(expectedToken) {
+    return Boolean(expectedToken) && token.value === expectedToken &&
+      localStorage.getItem(TOKEN_KEY) === expectedToken
+  }
+
   async function refreshMe() {
-    if (!token.value) {
+    const requestToken = token.value
+    if (!requestToken) {
       isAdmin.value = false
       privilege.value = 0
       points.value = 0
@@ -44,17 +50,19 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const { fetchMe } = await import('../api/auth')
       const { data } = await fetchMe()
+      if (!sessionMatches(requestToken)) return
       username.value = data.username ?? username.value
       isAdmin.value = Boolean(data.admin)
       privilege.value = Number(data.privilege ?? 0)
       const p = data.points ?? data.credits
       points.value = Number.isFinite(Number(p)) ? Math.trunc(Number(p)) : 0
     } catch {
+      if (!sessionMatches(requestToken)) return
       isAdmin.value = false
       privilege.value = 0
       points.value = 0
     } finally {
-      meLoaded.value = true
+      if (sessionMatches(requestToken)) meLoaded.value = true
     }
   }
 
@@ -79,13 +87,8 @@ export const useAuthStore = defineStore('auth', () => {
     await refreshMe()
   }
 
-  async function logout() {
-    try {
-      const { logout: logoutApi } = await import('../api/auth')
-      await logoutApi()
-    } catch {
-      /* 未登录或网络失败时仍清空本地态 */
-    }
+  function clearSession(expectedToken) {
+    if (!sessionMatches(expectedToken)) return false
     token.value = ''
     username.value = ''
     isAdmin.value = false
@@ -93,10 +96,20 @@ export const useAuthStore = defineStore('auth', () => {
     points.value = 0
     meLoaded.value = false
     persist()
+    useSiteMailStore().reset()
+    return true
+  }
+
+  async function logout() {
+    const requestToken = token.value
+    if (!sessionMatches(requestToken)) return
     try {
-      useSiteMailStore().reset()
+      const { logout: revokeToken } = await import('../api/auth')
+      await revokeToken(requestToken)
     } catch {
-      /* ignore */
+      // 即使服务端暂时不可达，也允许用户退出本地会话。
+    } finally {
+      clearSession(requestToken)
     }
   }
 
@@ -112,6 +125,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     register,
     logout,
+    clearSession,
     refreshMe,
   }
 })

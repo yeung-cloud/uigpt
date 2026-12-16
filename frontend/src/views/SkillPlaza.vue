@@ -91,14 +91,14 @@ function onDelete(row) {
 </script>
 
 <template>
-  <div class="spl-page">
-    <header class="spl-head">
+  <div class="spl-page library-page">
+    <header class="spl-head library-head">
       <div class="spl-head-row">
         <div>
-          <h1 class="spl-title">技能广场</h1>
-          <p class="spl-sub">管理作图技能卡片；与图片工作台技能筛选实时联动（Pinia + localStorage）。</p>
+          <h1 class="spl-title library-title">技能广场</h1>
+          <p class="spl-sub library-sub">在这里编辑作图技能，再到图片工作台选用。技能保存在当前浏览器。</p>
         </div>
-        <button type="button" class="spl-btn spl-btn--primary" @click="openCreate">+ 新建技能</button>
+        <button type="button" class="spl-btn spl-btn--primary library-primary" @click="openCreate">+ 新建技能</button>
       </div>
     </header>
 
@@ -135,7 +135,7 @@ function onDelete(row) {
       </div>
     </div>
 
-    <div v-if="filteredSkills.length === 0" class="spl-empty">
+    <div v-if="filteredSkills.length === 0" class="spl-empty library-empty">
       <template v-if="skills.length === 0">暂无技能数据。</template>
       <template v-else>没有符合筛选条件的技能，请调整关键词或标签。</template>
     </div>
@@ -254,7 +254,7 @@ function onDelete(row) {
 
 .spl-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 20px;
   align-content: start;
 }

@@ -560,12 +560,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="hd-page">
-    <header class="hd-top">
+  <div class="hd-page library-page">
+    <header class="hd-top library-head">
       <div class="hd-brand">
-        <p class="hd-eyebrow">uigpt</p>
-        <h1>AI 全屋设计</h1>
-        <p class="hd-sub">绘制户型 · AI 布局提案 · 按房间生成效果图</p>
+        <h1 class="library-title">全屋设计</h1>
+        <p class="hd-sub library-sub">绘制户型 · AI 布局提案 · 按房间生成效果图</p>
       </div>
       <div class="hd-top-actions">
         <button
@@ -578,7 +577,7 @@ onUnmounted(() => {
         </button>
         <select
           v-if="project && projects.length"
-          class="hd-select"
+          class="hd-select" aria-label="切换全屋项目"
           :value="project?.id ?? ''"
           @change="loadProject(Number($event.target.value))"
         >
@@ -592,7 +591,7 @@ onUnmounted(() => {
     <p v-if="toast" class="hd-banner ok">{{ toast }}</p>
     <p v-if="loading && !project" class="hd-muted">加载中…</p>
 
-    <div v-if="!project && !loading && !projects.length" class="hd-empty">
+    <div v-if="!project && !loading && !projects.length" class="hd-empty library-empty">
       <p>还没有全屋项目。创建一个开始绘制户型。</p>
       <button type="button" class="hd-btn primary" @click="createOpen = true">新建项目</button>
     </div>
@@ -750,21 +749,18 @@ onUnmounted(() => {
 
 <style scoped>
 .hd-page {
-  --hd-accent: #6d5dfc;
-  --hd-accent-hover: #a99dff;
-  --hd-border: #2a2d36;
+  --hd-accent: var(--accent);
+  --hd-accent-hover: #173780;
+  --hd-border: var(--stroke);
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px 18px 20px;
-  color: #e8ecf5;
-  background:
-    radial-gradient(900px 420px at 10% -10%, #2a2548 0%, transparent 55%),
-    linear-gradient(165deg, #12141a 0%, #0e1015 48%, #14161f 100%);
+  color: var(--text);
+  background: var(--bg-deep);
   overflow: auto;
-  font-family: 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif;
 }
 
 .hd-top {
@@ -775,13 +771,6 @@ onUnmounted(() => {
   flex-wrap: wrap;
 }
 
-.hd-eyebrow {
-  margin: 0;
-  font-size: 12px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--hd-accent-hover);
-}
 
 .hd-brand h1 {
   margin: 4px 0;
@@ -792,7 +781,7 @@ onUnmounted(() => {
 
 .hd-sub {
   margin: 0;
-  color: #8b93a7;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -806,8 +795,8 @@ onUnmounted(() => {
 .hd-page input[type='text'] {
   border-radius: 8px;
   border: 1px solid var(--hd-border);
-  background: #12141a;
-  color: #e8ecf5;
+  background: var(--bg-panel);
+  color: var(--text);
   padding: 8px 10px;
   font-size: 13px;
 }
@@ -853,8 +842,8 @@ onUnmounted(() => {
   border-radius: 0 8px 8px 0;
   border: 1px solid var(--hd-border);
   border-left: none;
-  background: #1a1c24;
-  color: #8b93a7;
+  background: var(--bg-panel);
+  color: var(--text-muted);
   font-size: 14px;
   line-height: 1;
   padding: 0 7px;
@@ -866,8 +855,8 @@ onUnmounted(() => {
 }
 
 .hd-floor-del:hover:not(:disabled) {
-  color: #ffb4b8;
-  background: color-mix(in srgb, #f07178 14%, #1a1c24);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg-panel));
 }
 
 .hd-floor-del:disabled {
@@ -878,8 +867,8 @@ onUnmounted(() => {
 .hd-tool {
   border-radius: 8px;
   border: 1px solid var(--hd-border);
-  background: #1a1c24;
-  color: #c5cad6;
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 12px;
   padding: 6px 10px;
   cursor: pointer;
@@ -888,7 +877,7 @@ onUnmounted(() => {
 .hd-tool.active {
   border-color: var(--hd-accent);
   color: #fff;
-  background: color-mix(in srgb, var(--hd-accent) 28%, #1a1c24);
+  background: var(--hd-accent);
 }
 
 .hd-hint {
@@ -900,21 +889,22 @@ onUnmounted(() => {
 .hd-btn {
   border-radius: 8px;
   border: 1px solid var(--hd-border);
-  background: #1e2130;
-  color: #e8ecf5;
+  background: var(--bg-panel);
+  color: var(--text);
   font-size: 13px;
   padding: 8px 12px;
   cursor: pointer;
 }
 
 .hd-btn.primary {
+  color: white;
   background: var(--hd-accent);
   border-color: transparent;
 }
 
 .hd-btn.primary:hover:not(:disabled) {
   background: var(--hd-accent-hover);
-  color: #12141a;
+  color: white;
 }
 
 .hd-btn.ghost {
@@ -934,24 +924,24 @@ onUnmounted(() => {
 }
 
 .hd-banner.err {
-  background: color-mix(in srgb, #f07178 18%, #12141a);
-  color: #ffb4b8;
+  background: color-mix(in srgb, var(--danger) 18%, var(--bg-panel));
+  color: var(--danger);
 }
 
 .hd-banner.ok {
-  background: color-mix(in srgb, #7dd3c0 16%, #12141a);
-  color: #b8f0e4;
+  background: color-mix(in srgb, #0d7862 16%, var(--bg-panel));
+  color: #0e6355;
 }
 
 .hd-muted {
-  color: #8b93a7;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
 .hd-empty {
   margin-top: 48px;
   text-align: center;
-  color: #9aa3b2;
+  color: #606d7c;
 }
 
 .hd-list {
@@ -976,7 +966,7 @@ onUnmounted(() => {
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--hd-border);
-  background: #1a1c24;
+  background: var(--bg-panel);
 }
 
 .hd-project-meta {
@@ -987,13 +977,13 @@ onUnmounted(() => {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: #e8ecf5;
+  color: var(--text);
 }
 
 .hd-project-updated {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #8b93a7;
+  color: var(--text-muted);
 }
 
 .hd-modal {
@@ -1010,7 +1000,7 @@ onUnmounted(() => {
   padding: 20px;
   border-radius: 12px;
   border: 1px solid var(--hd-border);
-  background: #1a1c24;
+  background: var(--bg-panel);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1025,7 +1015,7 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 6px;
   font-size: 12px;
-  color: #9aa3b2;
+  color: #606d7c;
 }
 
 .hd-dialog-actions {
@@ -1038,6 +1028,8 @@ onUnmounted(() => {
   .hd-workspace {
     flex-direction: column;
   }
+
+  .hd-main { width: 100%; }
 
   .hd-workspace :deep(.hd-inspector) {
     width: 100%;

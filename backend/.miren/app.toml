@@ -1,0 +1,67 @@
+name = "uigpt-backend"
+
+[build]
+dockerfile = "Dockerfile"
+
+[services.web]
+port = 8088
+port_timeout = "120s"
+
+[services.web.concurrency]
+mode = "fixed"
+num_instances = 1
+
+[addons.miren-mysql]
+variant = "shared"
+version = "8"
+
+[addons.miren-valkey]
+variant = "small"
+version = "8"
+
+[[env]]
+key = "SPRING_PROFILES_ACTIVE"
+value = "miren"
+
+[[env]]
+key = "UIGPT_DOTENV_ENABLED"
+value = "false"
+
+[[env]]
+key = "JAVA_TOOL_OPTIONS"
+value = "-Xms96m -Xmx448m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2 -Xss512k"
+
+[[env]]
+key = "UIGPT_JWT_SECRET"
+backend = "cluster"
+ref = "uigpt/jwt"
+
+[[env]]
+key = "UIGPT_MODEL_KEY_MASTER"
+backend = "cluster"
+ref = "uigpt/model-key-master"
+
+[[env]]
+key = "APIYI_API_KEY"
+backend = "cluster"
+ref = "uigpt/apiyi"
+
+[[env]]
+key = "COS_SECRET_ID"
+backend = "cluster"
+ref = "uigpt/cos-id"
+
+[[env]]
+key = "COS_SECRET_KEY"
+backend = "cluster"
+ref = "uigpt/cos-key"
+
+[[env]]
+key = "COS_BUCKET"
+backend = "cluster"
+ref = "uigpt/cos-bucket"
+
+[[env]]
+key = "COS_REGION"
+backend = "cluster"
+ref = "uigpt/cos-region"

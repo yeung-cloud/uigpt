@@ -92,14 +92,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mw-page">
-    <header class="mw-head">
+  <div class="mw-page library-page">
+    <header class="mw-head library-head">
       <button type="button" class="mw-back" aria-label="返回" @click="router.push('/')">←</button>
-      <h1 class="mw-title">我的图片作品</h1>
+      <h1 class="mw-title library-title">我的图片作品</h1>
     </header>
     <p v-if="error" class="mw-err">{{ error }}</p>
     <div v-if="loading" class="mw-loading">加载中…</div>
-    <div v-else-if="items.length === 0" class="mw-empty">暂无作品</div>
+    <div v-else-if="items.length === 0" class="mw-empty library-empty">还没有图片作品。<RouterLink to="/image-gen">开始图片创作</RouterLink></div>
     <div v-else class="mw-grid">
       <div
         v-for="it in items"
@@ -147,8 +147,6 @@ onMounted(async () => {
 
 <style scoped>
 .mw-page {
-  min-height: 100vh;
-  min-height: 100dvh;
   box-sizing: border-box;
   max-width: 100%;
   overflow-x: clip;

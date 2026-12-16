@@ -428,11 +428,11 @@ function displayTitle(row) {
 </script>
 
 <template>
-  <div class="kb">
-    <header class="kb-head">
-      <h1 class="kb-title">知识库</h1>
-      <p class="kb-sub">
-        私有库仅自己可见；公共库由超级管理员维护。作图检索会自动使用你的全部私有库。
+  <div class="kb library-page">
+    <header class="kb-head library-head">
+      <h1 class="kb-title library-title">知识库</h1>
+      <p class="kb-sub library-sub">
+        私有库仅自己可见，公共库由超级管理员维护。启用 RAG 后，作图时可检索知识库。
       </p>
     </header>
 
@@ -444,7 +444,7 @@ function displayTitle(row) {
     <template v-if="activeBaseId == null">
       <div class="kb-toolbar">
         <div class="kb-toolbar-left">
-          <button type="button" class="kb-btn kb-btn--primary" @click="openCreateBase">新建私有库</button>
+          <button type="button" class="kb-btn kb-btn--primary library-primary" @click="openCreateBase">新建私有库</button>
           <button type="button" class="kb-btn" :disabled="loading" @click="loadBases">刷新</button>
         </div>
         <div class="kb-toolbar-meta">共 <strong>{{ bases.length }}</strong> 个库</div>
@@ -477,7 +477,7 @@ function displayTitle(row) {
           <button
             v-if="canAddPlainText"
             type="button"
-            class="kb-btn kb-btn--primary"
+            class="kb-btn kb-btn--primary library-primary"
             @click="openAdd"
           >
             新增
@@ -583,7 +583,7 @@ function displayTitle(row) {
         <textarea v-model="createDesc" class="kb-textarea" rows="4" maxlength="1000" placeholder="简要说明用途…" />
         <div class="kb-modal-actions">
           <button type="button" class="kb-btn" @click="closeCreateBase">取消</button>
-          <button type="button" class="kb-btn kb-btn--primary" :disabled="createSaving" @click="submitCreateBase">
+          <button type="button" class="kb-btn kb-btn--primary library-primary" :disabled="createSaving" @click="submitCreateBase">
             {{ createSaving ? '创建中…' : '创建' }}
           </button>
         </div>
@@ -599,7 +599,7 @@ function displayTitle(row) {
         <textarea v-model="addText" class="kb-textarea" rows="10" placeholder="知识正文…" />
         <div class="kb-modal-actions">
           <button type="button" class="kb-btn" @click="closeAdd">取消</button>
-          <button type="button" class="kb-btn kb-btn--primary" :disabled="addSaving" @click="submitAdd">
+          <button type="button" class="kb-btn kb-btn--primary library-primary" :disabled="addSaving" @click="submitAdd">
             {{ addSaving ? '保存中…' : '保存并写入库' }}
           </button>
         </div>
@@ -619,7 +619,7 @@ function displayTitle(row) {
           <pre class="kb-preview-body">{{ previewDoc.text }}</pre>
         </template>
         <div class="kb-modal-actions">
-          <button type="button" class="kb-btn kb-btn--primary" @click="closePreview">关闭</button>
+          <button type="button" class="kb-btn kb-btn--primary library-primary" @click="closePreview">关闭</button>
         </div>
       </div>
     </div>

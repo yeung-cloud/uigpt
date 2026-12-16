@@ -275,16 +275,16 @@ function formatUpdated(iso) {
 </script>
 
 <template>
-  <div class="prm">
-    <header class="prm-head">
+  <div class="prm library-page">
+    <header class="prm-head library-head">
       <div class="prm-head-row">
         <div>
-          <h1 class="prm-title">提示词</h1>
+          <h1 class="prm-title library-title">提示词</h1>
         </div>
         <button
           v-if="isSuperAdmin"
           type="button"
-          class="prm-btn prm-btn--primary"
+          class="prm-btn prm-btn--primary library-primary"
           @click="openCreate"
         >
           新增
@@ -296,7 +296,7 @@ function formatUpdated(iso) {
 
     <div v-if="listLoading" class="prm-loading">加载中…</div>
 
-    <div v-else-if="sortedPrompts.length === 0" class="prm-empty">
+    <div v-else-if="sortedPrompts.length === 0" class="prm-empty library-empty">
       暂无提示词；超级管理员可通过「新增」添加模板。
     </div>
 
@@ -348,7 +348,7 @@ function formatUpdated(iso) {
           </div>
           <div class="prm-modal-foot-right">
             <button type="button" class="prm-btn prm-btn--ghost" @click="closeModal">取消</button>
-            <button type="button" class="prm-btn prm-btn--primary" @click="saveForm">保存并关闭</button>
+            <button type="button" class="prm-btn prm-btn--primary library-primary" @click="saveForm">保存并关闭</button>
           </div>
         </div>
       </div>

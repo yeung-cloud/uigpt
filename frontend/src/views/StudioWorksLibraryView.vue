@@ -149,19 +149,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="swl-page">
-    <header class="swl-head">
+  <div class="swl-page library-page">
+    <header class="swl-head library-head">
       <button type="button" class="swl-back" aria-label="返回" @click="router.push('/')">←</button>
       <div class="swl-head-text">
-        <h1 class="swl-title">作品库</h1>
-        <p class="swl-sub">图片创作台归档</p>
+        <h1 class="swl-title library-title">作品库</h1>
+        <p class="swl-sub library-sub">图片创作台归档</p>
       </div>
       <RouterLink class="swl-link" to="/image-gen">去创作</RouterLink>
     </header>
 
     <p v-if="error" class="swl-err">{{ error }}</p>
     <div v-if="loading" class="swl-loading">加载中…</div>
-    <div v-else-if="items.length === 0" class="swl-empty">暂无作品，去图片创作台生成后会自动出现在这里。</div>
+    <div v-else-if="items.length === 0" class="swl-empty library-empty">暂无作品，去图片创作台生成后会自动出现在这里。</div>
     <div v-else class="swl-grid">
       <article v-for="it in items" :key="it.id" class="swl-card">
         <div v-if="!loaded[it.id]" class="swl-skel" />
@@ -237,8 +237,6 @@ onUnmounted(() => {
 
 <style scoped>
 .swl-page {
-  min-height: 100vh;
-  min-height: 100dvh;
   box-sizing: border-box;
   max-width: 100%;
   overflow-x: clip;

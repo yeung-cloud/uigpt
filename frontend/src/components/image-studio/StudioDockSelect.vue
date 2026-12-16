@@ -396,19 +396,17 @@ function onOptionEnter(optIndex) {
   height: 38px;
   padding: 0 6px 0 8px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(26, 26, 30, 0.9);
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  color: #fff;
+  color: var(--text);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
-  outline: none;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 0 0 1px rgba(0, 0, 0, 0.2) inset;
+  outline-offset: 2px;
+  box-shadow: none;
   transition:
     background 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.2s ease,
@@ -417,20 +415,17 @@ function onOptionEnter(optIndex) {
 }
 
 .ids-trigger:hover:not(:disabled):not(.ids-trigger--open) {
-  background: rgba(34, 34, 40, 0.92);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 0 28px rgba(94, 225, 213, 0.12),
-    0 8px 24px rgba(0, 0, 0, 0.22);
+  background: var(--chat-btn-bg-hover);
+  border-color: var(--stroke);
+  box-shadow: none;
   transform: translateY(-1px);
 }
 
 .ids-trigger--open:not(:disabled) {
-  border-color: rgba(94, 225, 213, 0.28);
+  border-color: rgba(0, 47, 167, 0.28);
   box-shadow:
-    0 0 0 1px rgba(94, 225, 213, 0.15),
-    0 0 24px rgba(94, 225, 213, 0.1);
+    0 0 0 1px rgba(0, 47, 167, 0.15),
+    0 0 24px rgba(0, 47, 167, 0.1);
 }
 
 .ids-trigger:disabled {
@@ -458,17 +453,17 @@ function onOptionEnter(optIndex) {
 
 .ids-panel {
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(22, 22, 26, 0.96);
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--chat-panel-shadow);
   overflow: hidden;
 }
 
 .ids-panel-shine {
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+  background: linear-gradient(90deg, transparent, var(--stroke), transparent);
 }
 
 .ids-panel-body {
@@ -488,19 +483,19 @@ function onOptionEnter(optIndex) {
   border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--text);
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .ids-option:hover,
 .ids-option--active {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--chat-btn-bg-hover);
 }
 
 .ids-option--selected {
-  border-color: rgba(94, 225, 213, 0.35);
-  background: rgba(94, 225, 213, 0.08);
+  border-color: rgba(0, 47, 167, 0.35);
+  background: rgba(0, 47, 167, 0.08);
 }
 
 .ids-opt-main {
@@ -518,7 +513,7 @@ function onOptionEnter(optIndex) {
 
 .ids-opt-hint {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.45);
+  color: var(--text-muted);
   line-height: 1.35;
 }
 
@@ -560,8 +555,8 @@ function onOptionEnter(optIndex) {
   z-index: 12045;
   max-height: 72vh;
   border-radius: 16px 16px 0 0;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(22, 22, 26, 0.98);
+  border: 1px solid var(--stroke);
+  background: var(--bg-panel);
   overflow: hidden;
 }
 
@@ -575,7 +570,7 @@ function onOptionEnter(optIndex) {
   width: 40px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--stroke);
 }
 
 .ids-sheet-body {

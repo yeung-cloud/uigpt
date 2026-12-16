@@ -163,7 +163,7 @@ onUnmounted(() => {
       <template v-if="!selectedThreadId">
         <header class="asm-placeholder-head">
           <h1 class="asm-title">站内信</h1>
-          <p class="asm-desc">在左侧选择用户，查看其与管理员的消息记录并回复。</p>
+          <p class="asm-desc">从会话列表选择用户，查看消息并回复。</p>
         </header>
       </template>
       <template v-else>
@@ -509,5 +509,18 @@ onUnmounted(() => {
 .asm-send:disabled {
   opacity: 0.65;
   cursor: not-allowed;
+}
+@media (max-width: 700px) {
+  .asm {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(96px, 30%) minmax(0, 1fr);
+  }
+
+  .asm-rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--stroke);
+  }
+
+  .asm-main { padding: 18px 16px; }
 }
 </style>

@@ -1,0 +1,66 @@
+#!/bin/sh
+# The official Nginx entrypoint sources this before rendering the template.
+upstream_error() {
+    echo "Invalid Nginx upstream configuration: $1" >&2
+    exit 1
+}
+
+# Only accept a single host token when substituting into Nginx directives.
+# Docker DNS names, IPv4 addresses and bracketed IPv6 literals are supported.
+valid_upstream_host() {
+    case "$1" in
+        '['*']')
+            address=${1#?}
+            address=${address%?}
+            case "$address" in
+                ''|*[!0-9a-fA-F:.]*) return 1 ;;
+                *:*) return 0 ;;
+                *) return 1 ;;
+            esac
+            ;;
+        ''|*[!a-zA-Z0-9_.-]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+case "${BACKEND_SCHEME:-}" in
+    http|https) ;;
+    *) upstream_error BACKEND_SCHEME ;;
+esac
+case "${BACKEND_PORT:-}" in
+    ''|*[!0-9]*) upstream_error BACKEND_PORT ;;
+esac
+if [ "${#BACKEND_PORT}" -gt 5 ] || [ "$BACKEND_PORT" -lt 1 ] || [ "$BACKEND_PORT" -gt 65535 ]; then
+    upstream_error BACKEND_PORT
+fi
+
+if [ "$BACKEND_HOST" = "@gateway" ]; then
+    [ "$BACKEND_SCHEME" = https ] || upstream_error 'Miren ingress requires HTTPS'
+    : "${BACKEND_VHOST:?Miren API route host required}"
+    : "${BACKEND_TLS_NAME:?Miren ingress TLS name required}"
+    : "${BACKEND_CA_PEM:?Miren ingress CA or system trust required}"
+    BACKEND_HOST=$(ip -4 route show default | awk '$2 == "via" { print $3; exit }')
+    export BACKEND_HOST
+    : "${BACKEND_HOST:?Miren ingress gateway unavailable}"
+fi
+valid_upstream_host "$BACKEND_HOST" || upstream_error BACKEND_HOST
+
+if [ -n "${BACKEND_VHOST:-}" ]; then
+    valid_upstream_host "$BACKEND_VHOST" || upstream_error BACKEND_VHOST
+else
+    BACKEND_VHOST='$host'
+fi
+export BACKEND_VHOST
+export BACKEND_TLS_NAME="${BACKEND_TLS_NAME:-$BACKEND_HOST}"
+valid_upstream_host "$BACKEND_TLS_NAME" || upstream_error BACKEND_TLS_NAME
+
+case "${BACKEND_CA_PEM:-system}" in
+    system) BACKEND_CA_FILE=/etc/ssl/certs/ca-certificates.crt ;;
+    *'PRIVATE KEY-----'*) upstream_error 'provide only public CA certificates' ;;
+    '-----BEGIN CERTIFICATE-----'*'-----END CERTIFICATE-----'*)
+        BACKEND_CA_FILE=$(mktemp /tmp/uigpt-ingress-ca.XXXXXX) || upstream_error 'cannot create CA file'
+        printf '%s\n' "$BACKEND_CA_PEM" > "$BACKEND_CA_FILE" || upstream_error 'cannot write CA file'
+        ;;
+    *) upstream_error 'BACKEND_CA_PEM must be system or a PEM certificate bundle' ;;
+esac
+export BACKEND_CA_FILE
