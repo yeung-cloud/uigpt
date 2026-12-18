@@ -4,9 +4,12 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from veylo.core import sandbox
 from veylo.domain.assets import AssetAccessDeniedError, AssetService
 from veylo.domain.billing import BillingService
+from veylo.domain.commerce import snapshot
 from veylo.domain.media_validation import validate_video_mp4_bytes
+from veylo.domain.metering import media
 from veylo.domain.models import (
     CanvasEdge,
     CanvasNode,
@@ -27,6 +30,8 @@ class StudioService:
 
     def __init__(self, asset_service: AssetService) -> None:
         self.asset_service = asset_service
+        self.cfg = getattr(asset_service, "cfg", None)
+        self.public = bool(self.cfg and self.cfg.commercial)
 
     # ---- Image Infinite Canvas ----
 
@@ -275,7 +280,29 @@ class StudioService:
             return shot, existing, True
 
         # Decode-validate real MP4 video bytes BEFORE holding credits or archiving
-        await asyncio.to_thread(validate_video_mp4_bytes, media_bytes)
+        if self.public:
+            credit_cost = 0
+            if not sandbox.available("video"):
+                raise ValueError("媒体校验环境不可用")
+            plan = await snapshot(db, self.cfg)
+            if len(media_bytes) > plan["max_upload_mb"] * 1048576:
+                raise ValueError("分镜素材超过上传限制")
+            async with media(db, self.cfg, user_id, "video", 0):
+                await asyncio.to_thread(validate_video_mp4_bytes, media_bytes, sandbox=True)
+            # The isolated validation above committed its concurrency slot.
+            # Lock and recheck before publishing any bytes to object storage.
+            shot = await db.scalar(select(VideoShot).where(
+                VideoShot.id == shot_id, VideoShot.project_id == project_id,
+                VideoShot.user_id == user_id).with_for_update().execution_options(populate_existing=True))
+            if not shot:
+                raise StudioAccessDeniedError("镜头已失效")
+            existing = await db.scalar(select(VideoShotCandidate).where(
+                VideoShotCandidate.shot_id == shot_id,
+                VideoShotCandidate.callback_idempotency_key == callback_idempotency_key))
+            if existing:
+                return shot, existing, True
+        else:
+            await asyncio.to_thread(validate_video_mp4_bytes, media_bytes)
 
         # Idempotent credit hold scoped by user_id + shot_id + callback_idempotency_key
         idem_key = f"shot_cb_{user_id}_{shot_id}_{callback_idempotency_key}"
@@ -326,10 +353,12 @@ class StudioService:
                 is_late_arrival=is_late,
                 source_note=source_note,
             )
-            db.add(cand)
             async with db.begin_nested():
+                db.add(cand)
                 await db.flush()
         except IntegrityError:
+            if self.public:
+                raise
             if held:
                 await BillingService.release(db, idempotency_key=idem_key)
             dup_res = await db.execute(
@@ -392,6 +421,8 @@ class StudioService:
         )
         shots = list(shots_res.scalars().all())
 
+        if self.public and (len(shots) > 16 or any(not 1 <= s.duration_sec <= 60 for s in shots)):
+            raise ValueError("单次最多合成 16 个镜头，每镜 1 至 60 秒")
         shot_media: list[tuple[bytes, str, int]] = []
         for s in shots:
             vid = s.selected_version_id or s.reference_asset_version_id
@@ -402,26 +433,34 @@ class StudioService:
             )
             if raw and len(raw) >= 16:
                 shot_media.append((raw, asset.mime_type, s.duration_sec))
+                if self.public and sum(len(m[0]) for m in shot_media) > 64 * 1048576:
+                    raise ValueError("分镜素材总大小超过限制")
 
         if not shot_media:
             raise ValueError("视频项目尚未绑定任何真实分镜素材，拒绝生成空占位视频。")
 
-        render_res = await asyncio.to_thread(
-            render_real_hyperframes_project,
-            shot_media=shot_media,
-            title=proj.title,
-            subtitle=proj.script_summary[:60] if proj.script_summary else proj.title,
-        )
-        asset, ver = await self.asset_service.create_asset(
-            db,
-            user_id=user_id,
-            name=f"{proj.title}_rendered.mp4",
-            kind="video",
-            mime_type="video/mp4",
-            data=render_res.mp4_bytes,
-            source=f"tool:{render_res.engine_used}",
-            summary=f"真实分镜合成成片（{render_res.shot_count} 镜 / {render_res.duration_sec}s / {render_res.engine_used}）",
-        )
-        proj.rendered_asset_version_id = ver.id
-        await db.flush()
+        duration = sum(m[2] for m in shot_media)
+        async with media(db, self.cfg, user_id, "video", duration) as measurement:
+            if self.public:
+                from veylo.mcp.builtin_engines import _compose_real_shots_with_ffmpeg
+                render_res = await asyncio.to_thread(_compose_real_shots_with_ffmpeg,
+                    shot_media=shot_media, title=proj.title, sandbox=True)
+                measurement["units"] = render_res.duration_sec
+            else:
+                render_res = await asyncio.to_thread(
+                    render_real_hyperframes_project, shot_media=shot_media, title=proj.title,
+                    subtitle=proj.script_summary[:60] if proj.script_summary else proj.title,
+                )
+            asset, ver = await self.asset_service.create_asset(
+                db,
+                user_id=user_id,
+                name=f"{proj.title}_rendered.mp4",
+                kind="video",
+                mime_type="video/mp4",
+                data=render_res.mp4_bytes,
+                source=f"tool:{render_res.engine_used}",
+                summary=f"真实分镜合成成片（{render_res.shot_count} 镜 / {render_res.duration_sec}s / {render_res.engine_used}）",
+            )
+            proj.rendered_asset_version_id = ver.id
+            await db.flush()
         return proj, asset.id, ver.id, render_res.engine_used

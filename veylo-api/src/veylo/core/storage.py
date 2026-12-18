@@ -53,3 +53,43 @@ class LocalObjectStorage(ObjectStorage):
             return self._resolve_safe(object_key).is_file()
         except ValueError:
             return False
+
+
+class CosStorage(ObjectStorage):
+    provider_name = "cos"
+
+    def __init__(self, cfg, *, client=None):
+        self.bucket = cfg.cos_bucket
+        self.target = cfg.target
+        if client is None:
+            from qcloud_cos import CosConfig, CosS3Client
+            client = CosS3Client(CosConfig(Region=cfg.cos_region, SecretId=cfg.cos_id,
+                                            SecretKey=cfg.cos_key, Scheme="https", Timeout=30))
+        self.client = client
+
+    def put_bytes(self, object_key, data):
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=object_key, Body=data, ACL="private")
+        except Exception:
+            raise RuntimeError("对象存储写入失败") from None
+        return object_key
+
+    def get_bytes(self, object_key):
+        try:
+            body = self.client.get_object(Bucket=self.bucket, Key=object_key)["Body"]
+            stream = body.get_raw_stream()
+            try:
+                return stream.read()
+            finally:
+                stream.close()
+        except Exception:
+            raise RuntimeError("对象存储读取失败") from None
+
+    def exists(self, object_key):
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=object_key)
+            return True
+        except Exception as exc:
+            if callable(getattr(exc, "get_status_code", None)) and exc.get_status_code() == 404:
+                return False
+            raise RuntimeError("对象存储查询失败") from None

@@ -1,3 +1,4 @@
+import { ResourceRate, useTaskRestriction } from '../commerce/Services';
 import React, { useRef, useState } from 'react';
 import {
   Lock,
@@ -29,6 +30,20 @@ import {
   updateDraftShot,
   type StoryboardDraft,
 } from './storyboardDraft';
+
+function ShotTimeline({ shots }: { shots: { title: string; duration_sec: number }[] }) {
+  return (
+    <ol className="shot-timeline" aria-label="分镜时间轴">
+      {shots.map((shot, index) => (
+        <li key={index} style={{ flexGrow: shot.duration_sec }}>
+          <span>{String(index + 1).padStart(2, '0')}</span>
+          <strong title={shot.title}>{shot.title}</strong>
+          <span>{shot.duration_sec} 秒</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export const VideoStudioWorkspace: React.FC = () => {
   const {
@@ -64,8 +79,9 @@ export const VideoStudioWorkspace: React.FC = () => {
     ? getMissingMaterialShotNumbers(activeVideoProject.shots)
     : [];
   const activeMissingHint = formatMissingMaterialHint(activeMissingShotNumbers);
+  const videoRestriction = useTaskRestriction('video');
   const canRenderActiveProject =
-    Boolean(activeVideoProject) && activeMissingShotNumbers.length === 0;
+    !videoRestriction && Boolean(activeVideoProject) && activeMissingShotNumbers.length === 0;
 
   const openCreateMode = () => {
     setDraft(createEmptyStoryboardDraft());
@@ -127,10 +143,10 @@ export const VideoStudioWorkspace: React.FC = () => {
   const showEditor = editorMode !== 'view' || !activeVideoProject;
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg-app)]">
+    <div className="video-studio">
       {/* 顶部栏 */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <header className="page-bar">
+        <div className="studio-actions">
           <h1 className="text-base font-semibold text-[var(--text-primary)]">视频工作台</h1>
 
           {videoProjects.length > 0 && (
@@ -172,18 +188,18 @@ export const VideoStudioWorkspace: React.FC = () => {
           )}
         </div>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="studio-links">
           <button
             type="button"
             onClick={() => setActiveTab('image-studio')}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-medium text-[var(--accent-text)] transition hover:bg-[var(--accent-soft)]"
+            className="studio-link"
           >
             <ImageIcon className="h-4 w-4" /> 图片工作台
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('space')}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-medium text-[var(--accent-text)] transition hover:bg-[var(--accent-soft)]"
+            className="studio-link"
           >
             <FolderKanban className="h-4 w-4" /> 资料空间
           </button>
@@ -191,7 +207,7 @@ export const VideoStudioWorkspace: React.FC = () => {
             <button
               type="button"
               disabled={rendering || !canRenderActiveProject}
-              title={activeMissingHint || undefined}
+              title={videoRestriction || activeMissingHint || undefined}
               onClick={async () => {
                 if (!canRenderActiveProject) return;
                 setRendering(true);
@@ -208,6 +224,7 @@ export const VideoStudioWorkspace: React.FC = () => {
             </button>
           )}
         </div>
+        <ResourceRate tool="video" />
       </header>
 
       <input
@@ -231,7 +248,7 @@ export const VideoStudioWorkspace: React.FC = () => {
                   <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
                     {editorMode === 'revise' && draft.basedOnProjectTitle
                       ? `基于「${draft.basedOnProjectTitle}」进行调整，保存后将创建新版本项目，原项目保持不变。`
-                      : '编写整体脚本与分镜说明，编排镜头顺序与时长，点击空素材格即可上传或选择画面素材。'}
+                      : '为每个镜头选取素材，编排顺序和时长。'}
                   </p>
                 </div>
                 {activeVideoProject && (
@@ -245,13 +262,14 @@ export const VideoStudioWorkspace: React.FC = () => {
                 )}
               </div>
 
-              <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)] sm:p-5">
+              <div className="project-details">
                 <div>
                   <label className="mb-1.5 block text-[13px] font-medium text-[var(--text-secondary)]">
                     项目名称
                   </label>
                   <input
                     required
+                    aria-label="项目名称"
                     value={draft.title}
                     onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
                     placeholder="例如：春季新品发布会预告片"
@@ -263,7 +281,8 @@ export const VideoStudioWorkspace: React.FC = () => {
                     整体脚本说明
                   </label>
                   <textarea
-                    rows={3}
+                    aria-label="整体脚本说明"
+                    rows={2}
                     value={draft.script_summary}
                     onChange={(e) => setDraft((d) => ({ ...d, script_summary: e.target.value }))}
                     placeholder="描述视频节奏、受众定位、旁白主线与核心表达…"
@@ -292,6 +311,7 @@ export const VideoStudioWorkspace: React.FC = () => {
                   </button>
                 </div>
 
+                <ShotTimeline shots={draft.shots} />
                 {draftMissingHint && (
                   <div
                     role="status"
@@ -302,22 +322,19 @@ export const VideoStudioWorkspace: React.FC = () => {
                   </div>
                 )}
 
-                <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]">
+                <div className="shot-list">
                   {draft.shots.map((shot, idx) => {
                     const matchedAsset = mediaAssets.find(
                       (a) => a.selected_version_id === shot.reference_asset_version_id
                     );
                     const isMissing = !shot.reference_asset_version_id.trim();
                     return (
-                      <div
-                        key={shot.localId}
-                        className="grid min-w-0 grid-cols-1 gap-4 p-4 md:grid-cols-[200px_1fr]"
-                      >
+                      <div key={shot.localId} className="shot-row">
                         <AssetPreview
                           versionId={shot.reference_asset_version_id || null}
                           mimeType={matchedAsset?.mime_type ?? 'image/png'}
                           name={matchedAsset?.name ?? shot.title}
-                          className="h-36 w-full md:h-full md:min-h-[140px]"
+                          className="shot-frame"
                           onEmptyClick={() => triggerUploadForDraftShot(shot.localId)}
                           emptyLabel="点击上传画面素材"
                         />
@@ -328,6 +345,7 @@ export const VideoStudioWorkspace: React.FC = () => {
                               #{idx + 1}
                             </span>
                             <input
+                              aria-label={`第 ${idx + 1} 镜名称`}
                               value={shot.title}
                               onChange={(e) =>
                                 setDraft((d) =>
@@ -392,6 +410,7 @@ export const VideoStudioWorkspace: React.FC = () => {
 
                           <textarea
                             rows={2}
+                            aria-label={`第 ${idx + 1} 镜画面说明`}
                             value={shot.prompt}
                             onChange={(e) =>
                               setDraft((d) =>
@@ -521,7 +540,7 @@ export const VideoStudioWorkspace: React.FC = () => {
                     versionId={activeVideoProject.rendered_asset_version_id}
                     mimeType="video/mp4"
                     name={activeVideoProject.title}
-                    className="h-64 w-full"
+                    className="film-preview"
                   />
                 </section>
               )}
@@ -535,21 +554,19 @@ export const VideoStudioWorkspace: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]">
+                <ShotTimeline shots={activeVideoProject.shots} />
+                <div className="shot-list">
                   {activeVideoProject.shots.map((shot, idx) => {
                     const activeVid = shot.selected_version_id ?? shot.reference_asset_version_id;
                     const matchedAsset = assets.find((a) => a.selected_version_id === activeVid);
                     const isMissing = !activeVid?.trim();
                     return (
-                      <div
-                        key={shot.id}
-                        className="grid min-w-0 grid-cols-1 gap-4 p-4 md:grid-cols-[210px_1fr]"
-                      >
+                      <div key={shot.id} className="shot-row">
                         <AssetPreview
                           versionId={activeVid}
                           mimeType={matchedAsset?.mime_type ?? 'image/png'}
                           name={shot.title}
-                          className="h-36 w-full"
+                          className="shot-frame"
                           onEmptyClick={() => triggerUploadForProjectShot(shot.id)}
                           emptyLabel="点击上传画面素材"
                         />

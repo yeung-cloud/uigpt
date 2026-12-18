@@ -1,8 +1,10 @@
+from decimal import Decimal
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
+    Numeric,
     Boolean,
     DateTime,
     ForeignKey,
@@ -26,11 +28,14 @@ def _utcnow() -> datetime:
 
 class User(Base):
     __tablename__ = "users"
+    source: Mapped[str] = mapped_column(String(12), default="platform")
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     email: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
     role: Mapped[str] = mapped_column(String(24), default="user", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     memory_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -43,8 +48,8 @@ class CreditAccount(Base):
     user_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    balance: Mapped[int] = mapped_column(Integer, default=1000, nullable=False)
-    held: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    balance: Mapped[Decimal] = mapped_column(Numeric(22, 6), default=1000, nullable=False)
+    held: Mapped[Decimal] = mapped_column(Numeric(22, 6), default=0, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
@@ -57,7 +62,7 @@ class CreditLedger(Base):
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True, nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     action: Mapped[str] = mapped_column(String(128), nullable=False)
-    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(22, 6), nullable=False)
     state: Mapped[str] = mapped_column(String(24), nullable=False)  # held | settled | released
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
@@ -95,6 +100,8 @@ class ConversationMessage(Base):
 
 class AgentRun(Base):
     __tablename__ = "agent_runs"
+    source: Mapped[str] = mapped_column(String(12), default="platform")
+    tariff: Mapped[dict] = mapped_column(JSON, default=dict)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     conversation_id: Mapped[str] = mapped_column(
@@ -143,7 +150,7 @@ class ToolCallRecord(Base):
     )  # pending | waiting_approval | running | completed | rejected | failed | cancelled
     result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_external_context: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    credit_cost: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    credit_cost: Mapped[Decimal] = mapped_column(Numeric(22, 6), default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
@@ -159,7 +166,7 @@ class ApprovalRequest(Base):
     )  # tool_call | private_data_outbound
     tool_name: Mapped[str] = mapped_column(String(128), nullable=False)
     receiver: Mapped[str] = mapped_column(String(200), nullable=False)
-    estimated_credits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_credits: Mapped[Decimal] = mapped_column(Numeric(22, 6), default=0, nullable=False)
     involved_assets: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)  # pending | approved | rejected
@@ -335,6 +342,7 @@ class McpServerRecord(Base):
 
 class AutomationSchedule(Base):
     __tablename__ = "automation_schedules"
+    source: Mapped[str] = mapped_column(String(12), default="platform")
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True, nullable=False)
@@ -364,4 +372,71 @@ class AutomationRun(Base):
     status: Mapped[str] = mapped_column(String(24), default="completed", nullable=False)  # completed | partial | failed
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_asset_version_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Operation(Base):
+    __tablename__ = "operations"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class Credential(Base):
+    __tablename__ = "credentials"
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)
+    ciphertext: Mapped[str] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class Challenge(Base):
+    __tablename__ = "challenges"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64), default="")
+    count: Mapped[int] = mapped_column(default=0)
+    expires: Mapped[int]
+
+
+class Voucher(Base):
+    __tablename__ = "vouchers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    batch: Mapped[str] = mapped_column(String(32), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(22, 6))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(16), default="available")
+    redeemed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Audit(Base):
+    __tablename__ = "operation_audit"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    actor_id: Mapped[str] = mapped_column(String(32))
+    action: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Usage(Base):
+    __tablename__ = "usage_records"
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    model: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(12))
+    prices: Mapped[dict] = mapped_column(JSON)
+    reserved: Mapped[Decimal] = mapped_column(Numeric(22, 6))
+    amount: Mapped[Decimal] = mapped_column(Numeric(22, 6), default=0)
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    state: Mapped[str] = mapped_column(String(16), default="held", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class ObjectIntent(Base):
+    """A failed database commit leaves a durable candidate for orphan reconciliation."""
+    __tablename__ = "object_intents"
+    object_key: Mapped[str] = mapped_column(String(512), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

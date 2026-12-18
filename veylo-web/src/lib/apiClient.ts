@@ -3,10 +3,15 @@
  * Zero mock data: every workspace action communicates with veylo-api (FastAPI).
  */
 
-const DEFAULT_API_BASE = import.meta.env.VITE_VEYLO_API_BASE ?? 'http://127.0.0.1:8090';
+import type { AdminOverview, LedgerState, OperatingConfig, ServiceOptions, ServiceSource, Usage } from '../types/commerce';
+
+const DEFAULT_API_BASE = import.meta.env.VITE_VEYLO_API_BASE ?? (import.meta.env.DEV ? 'http://127.0.0.1:8090' : '');
 const TOKEN_STORAGE_KEY = 'veylo_access_token';
 
 export interface BackendUser {
+  role?: 'admin' | 'user';
+  commercial?: boolean;
+  source?: ServiceSource;
   id: string;
   username: string;
   email: string;
@@ -54,6 +59,8 @@ export interface BackendApproval {
 }
 
 export interface BackendRun {
+  source?: ServiceSource;
+  usage?: Usage[];
   id: string;
   conversation_id: string;
   goal: string;
@@ -170,6 +177,7 @@ export interface BackendMcpServer {
 }
 
 export interface BackendAutomation {
+  source?: ServiceSource;
   id: string;
   name: string;
   instruction: string;
@@ -192,7 +200,8 @@ export interface BackendLedgerItem {
   idempotency_key: string;
   action: string;
   amount: number;
-  state: 'held' | 'settled' | 'released';
+  state: LedgerState;
+  created_at?: string;
 }
 
 export class ApiError extends Error {
@@ -217,14 +226,41 @@ export class VeyloApiClient {
   }
 
   setToken(token: string | null) {
+    const previous = this.token;
     this.token = token;
     if (typeof window !== 'undefined') {
       if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      else if (window.localStorage.getItem(TOKEN_STORAGE_KEY) === previous) {
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    }
+  }
+
+  watchSession(onChange: () => void) {
+    const checkSession = () => {
+      if (this.token && window.localStorage.getItem(TOKEN_STORAGE_KEY) !== this.token) onChange();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === TOKEN_STORAGE_KEY) checkSession();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('pageshow', checkSession);
+    checkSession();
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', checkSession);
+    };
+  }
+
+  private checkSession(session: string | null) {
+    if (session !== this.token || (session && typeof window !== 'undefined' &&
+        window.localStorage.getItem(TOKEN_STORAGE_KEY) !== session)) {
+      throw new ApiError(401, '登录状态已变更');
     }
   }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
+    this.checkSession(this.token);
     const h: Record<string, string> = { ...extra };
     if (this.token) {
       h.Authorization = `Bearer ${this.token}`;
@@ -233,6 +269,7 @@ export class VeyloApiClient {
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
+    const session = this.token;
     const resp = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers: this.headers(init?.headers as Record<string, string> | undefined),
@@ -241,14 +278,17 @@ export class VeyloApiClient {
       let detail = `请求失败 (${resp.status})`;
       try {
         const body = await resp.json();
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+        // Validation arrays can include passwords, keys or one-time codes in "input".
+        if (typeof body?.detail === 'string' && !path.includes('/keys/')) detail = body.detail;
+        else if (resp.status === 422) detail = '输入格式有误，请检查后重试';
       } catch {
-        const txt = await resp.text().catch(() => '');
-        if (txt) detail = txt;
+        // Never render raw error pages or request payloads.
       }
       throw new ApiError(resp.status, detail);
     }
-    return (await resp.json()) as T;
+    const data = (await resp.json()) as T;
+    this.checkSession(session);
+    return data;
   }
 
   health() {
@@ -259,11 +299,76 @@ export class VeyloApiClient {
     return this.request<BackendModelOption[]>('/api/v1/models');
   }
 
-  async register(username: string, email: string, password: string) {
+  private write<T = { ok: boolean }>(path: string, payload?: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST', reason?: string) {
+    return this.request<T>(`/api/v1${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(reason ? { 'X-Reason': encodeURIComponent(reason) } : {}) },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  authOptions() {
+    return this.request<{ verification_required: boolean; registration_open: boolean }>('/api/v1/auth/options');
+  }
+
+  sendCode(email: string, purpose: 'register' | 'reset') {
+    return this.write('/auth/code', { email, purpose });
+  }
+
+  resetPassword(email: string, code: string, password: string) {
+    return this.write('/auth/reset', { email, code, password });
+  }
+
+  services() {
+    return this.request<ServiceOptions>('/api/v1/services');
+  }
+
+  changeSource(source: ServiceSource) {
+    return this.write('/services/source', { source }, 'PUT');
+  }
+
+  changeKey(scope: 'admin' | 'services', provider: string, key: string | null, reason?: string) {
+    const path = `/${scope}/keys/${encodeURIComponent(provider)}`;
+    return key === null ? this.write(path, undefined, 'DELETE', reason) : this.write(path, { key }, 'PUT', reason);
+  }
+
+  redeem(code: string) {
+    return this.write<{ amount: number }>('/credits/redeem', { code });
+  }
+
+  adminOverview() {
+    return this.request<AdminOverview>('/api/v1/admin/overview');
+  }
+
+  saveConfig(config: OperatingConfig, reason: string) {
+    return this.write('/admin/config', config, 'PUT', reason);
+  }
+
+  changeStatus(id: string, active: boolean, reason: string) {
+    return this.write(`/admin/users/${encodeURIComponent(id)}/status`, { active, reason });
+  }
+
+  adjustCredits(id: string, amount: number, reason: string, requestId: string) {
+    return this.write(`/admin/users/${encodeURIComponent(id)}/adjust`, { amount, reason, request_id: requestId });
+  }
+
+  issueCodes(count: number, amount: number, days: number, reason: string) {
+    return this.write<{batch: string; codes: string[]}>('/admin/codes', { count, amount, days }, 'POST', reason);
+  }
+
+  revokeCode(id: string, reason: string) {
+    return this.write(`/admin/codes/${encodeURIComponent(id)}/revoke`, undefined, 'POST', reason);
+  }
+
+  resolveReview(id: string, input: number, output: number, reason: string) {
+    return this.write(`/admin/reviews/${encodeURIComponent(id)}`, { input_tokens: input, output_tokens: output, reason });
+  }
+
+  async register(username: string, email: string, password: string, code?: string) {
     const data = await this.request<{ access_token: string; user: BackendUser }>('/api/v1/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, email, password }),
+      body: JSON.stringify({ username, email, password, code }),
     });
     this.setToken(data.access_token);
     return data;
@@ -323,6 +428,7 @@ export class VeyloApiClient {
 
   createRun(payload: {
     goal: string;
+    source?: ServiceSource;
     conversation_id?: string | null;
     model_preference?: string;
     attached_version_ids?: string[];
@@ -409,6 +515,7 @@ export class VeyloApiClient {
 
   // Assets
   async uploadAsset(file: File, kind = 'document') {
+    const session = this.token;
     const form = new FormData();
     form.append('file', file);
     const resp = await fetch(`${this.baseUrl}/api/v1/assets/upload?kind=${encodeURIComponent(kind)}`, {
@@ -417,7 +524,9 @@ export class VeyloApiClient {
       body: form,
     });
     if (!resp.ok) throw new ApiError(resp.status, await resp.text());
-    return (await resp.json()) as {
+    const data = await resp.json();
+    this.checkSession(session);
+    return data as {
       asset_id: string;
       version_id: string;
       name: string;
@@ -435,11 +544,14 @@ export class VeyloApiClient {
   }
 
   async downloadAssetBlob(versionId: string): Promise<Blob> {
+    const session = this.token;
     const resp = await fetch(`${this.baseUrl}/api/v1/assets/versions/${versionId}/download`, {
       headers: this.headers(),
     });
     if (!resp.ok) throw new ApiError(resp.status, `下载失败 (${resp.status})`);
-    return resp.blob();
+    const blob = await resp.blob();
+    this.checkSession(session);
+    return blob;
   }
 
   // Canvases & Sculta 3D
@@ -570,11 +682,11 @@ export class VeyloApiClient {
     return this.request<BackendAutomation[]>('/api/v1/automations');
   }
 
-  createAutomation(name: string, instruction: string, cronOrLabel = '0 9 * * 1', timezone = 'Asia/Shanghai') {
+  createAutomation(name: string, instruction: string, cronOrLabel = '0 9 * * 1', timezone = 'Asia/Shanghai', source?: ServiceSource) {
     return this.request<BackendAutomation>('/api/v1/automations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, instruction, cron_or_label: cronOrLabel, timezone }),
+      body: JSON.stringify({ name, instruction, cron_or_label: cronOrLabel, timezone, source }),
     });
   }
 

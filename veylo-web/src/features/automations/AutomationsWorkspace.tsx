@@ -1,3 +1,4 @@
+import { ResourceRate, SourcePicker, sourceLabels, useTaskRestriction } from '../commerce/Services';
 import React, { useState } from 'react';
 import { Play, Pause, Trash2, Zap, Plus } from 'lucide-react';
 import { useVeyloStore } from '../../store/useVeyloStore';
@@ -13,13 +14,15 @@ export const AutomationsWorkspace: React.FC = () => {
   const { automations, createAutomation, toggleAutomation, deleteAutomation, triggerAutomationNow } =
     useVeyloStore();
 
+  const restriction = useTaskRestriction('automation');
+  const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [instruction, setInstruction] = useState('');
   const [cron, setCron] = useState('0 9 * * 1');
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg-app)]">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 sm:px-6">
+    <div className="utility-page schedules">
+      <header className="page-bar">
         <h1 className="text-base font-semibold text-[var(--text-primary)]">定时任务</h1>
       </header>
 
@@ -29,11 +32,19 @@ export const AutomationsWorkspace: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!name.trim() || !instruction.trim()) return;
-              await createAutomation(name.trim(), instruction.trim(), cron.trim());
-              setName('');
-              setInstruction('');
+              if (busy || restriction) return;
+              setBusy(true);
+              try {
+                await createAutomation(name.trim(), instruction.trim(), cron.trim());
+                setName('');
+                setInstruction('');
+              } catch (err) {
+                useVeyloStore.setState({ errorMessage: err instanceof Error ? err.message : '创建计划失败' });
+              } finally {
+                setBusy(false);
+              }
             }}
-            className="space-y-4 border-b border-[var(--border-subtle)] pb-8"
+            className="create-panel space-y-4"
           >
             <div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">新建定时计划</h2>
@@ -42,7 +53,7 @@ export const AutomationsWorkspace: React.FC = () => {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="schedule-fields">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
                   任务名称
@@ -100,8 +111,11 @@ export const AutomationsWorkspace: React.FC = () => {
               />
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <ResourceRate tool="automation" />
+              <SourcePicker />
               <button
+                disabled={busy || !!restriction}
                 type="submit"
                 className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white transition hover:bg-[var(--accent-hover)]"
               >
@@ -116,15 +130,15 @@ export const AutomationsWorkspace: React.FC = () => {
             </h2>
 
             {automations.length === 0 ? (
-              <div className="py-8 text-xs text-[var(--text-muted)]">
+              <div className="empty-collection">
                 还没有定时任务，可以在上方创建第一个计划。
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="item-list">
                 {automations.map((task) => (
                   <div
                     key={task.id}
-                    className="flex flex-wrap items-start justify-between gap-4 p-4"
+                    className="item-row"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -145,16 +159,18 @@ export const AutomationsWorkspace: React.FC = () => {
                         {task.instruction}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
+                        {task.source && <span>{sourceLabels[task.source]}</span>}
                         <span>周期：{task.cron_or_label}</span>
                         <span>时区：{task.timezone}</span>
                         {task.next_run_utc && <span>下次执行：{task.next_run_utc}</span>}
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="item-actions">
                       {task.enabled && (
                         <button
                           type="button"
+                          disabled={!!restriction}
                           onClick={() => void triggerAutomationNow(task.id)}
                           className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-medium text-[var(--accent-text)] hover:opacity-85"
                         >

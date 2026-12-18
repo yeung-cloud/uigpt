@@ -1,3 +1,5 @@
+import { veyloApi } from './lib/apiClient';
+import { AdminPage } from './features/commerce/AdminPage';
 import React, { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AppShell } from './components/AppShell';
@@ -12,11 +14,17 @@ import { SettingsPage } from './features/settings/WorkspaceSettingsDrawer';
 import { useVeyloStore } from './store/useVeyloStore';
 
 export const App: React.FC = () => {
-  const { activeTab, user, authLoading, bootstrapSession } = useVeyloStore();
+  const { activeTab, user, theme, authLoading, bootstrapSession, logout } = useVeyloStore();
+
+  useEffect(() => veyloApi.watchSession(logout), [logout]);
 
   useEffect(() => {
     void bootstrapSession();
   }, [bootstrapSession]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
 
   if (authLoading) {
     return (
@@ -32,7 +40,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <AppShell>
+    <AppShell key={user.id}>
       {activeTab === 'chat' && <ChatWorkspace />}
       {activeTab === 'image-studio' && <ImageStudioWorkspace />}
       {activeTab === 'video-studio' && <VideoStudioWorkspace />}
@@ -40,6 +48,7 @@ export const App: React.FC = () => {
       {activeTab === 'mcp' && <McpWorkspace />}
       {activeTab === 'automations' && <AutomationsWorkspace />}
       {activeTab === 'settings' && <SettingsPage />}
+      {activeTab === 'admin' && user.role === 'admin' && user.commercial && <AdminPage />}
     </AppShell>
   );
 };

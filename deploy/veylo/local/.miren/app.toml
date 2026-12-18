@@ -1,0 +1,107 @@
+name = "veylo-public-local"
+
+[build]
+dockerfile = "Dockerfile"
+
+[services.web]
+command = "/bin/sh /opt/veylo/web.sh"
+port = 8080
+port_timeout = "60s"
+
+[services.web.concurrency]
+mode = "fixed"
+num_instances = 1
+
+[services.api]
+command = "/bin/sh /opt/veylo/api.sh local uvicorn veylo.api.app:app --host 0.0.0.0 --port 8090 --workers 1 --proxy-headers --no-access-log"
+port = 8090
+port_type = "tcp"
+port_timeout = "60s"
+
+[services.api.concurrency]
+mode = "fixed"
+num_instances = 1
+
+# Only trust the web and ingress proxy addresses in FORWARDED_ALLOW_IPS.
+# Never use a wildcard or include a client network.
+
+[[services.api.env]]
+key = "VEYLO_ENV"
+value = "production"
+
+[[services.api.env]]
+key = "VEYLO_TARGET"
+value = "local"
+
+[[services.api.env]]
+key = "VEYLO_STORAGE_PROVIDER"
+value = "cos"
+
+[[services.api.env]]
+key = "VEYLO_MAIL_PORT"
+value = "465"
+
+[[services.api.env]]
+key = "FORWARDED_ALLOW_IPS"
+backend = "cluster"
+ref = "veylo-public-local/FORWARDED_ALLOW_IPS"
+
+[[services.api.env]]
+key = "VEYLO_JWT_SECRET"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_JWT_SECRET"
+
+[[services.api.env]]
+key = "VEYLO_MASTER_KEY"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_MASTER_KEY"
+
+[[services.api.env]]
+key = "VEYLO_ADMIN_EMAIL"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_ADMIN_EMAIL"
+
+[[services.api.env]]
+key = "VEYLO_DATABASE_URL"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_DATABASE_URL"
+
+[[services.api.env]]
+key = "VEYLO_COS_REGION"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_COS_REGION"
+
+[[services.api.env]]
+key = "VEYLO_COS_BUCKET"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_COS_BUCKET"
+
+[[services.api.env]]
+key = "VEYLO_COS_ID"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_COS_ID"
+
+[[services.api.env]]
+key = "VEYLO_COS_KEY"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_COS_KEY"
+
+[[services.api.env]]
+key = "VEYLO_MAIL_HOST"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_MAIL_HOST"
+
+[[services.api.env]]
+key = "VEYLO_MAIL_USER"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_MAIL_USER"
+
+[[services.api.env]]
+key = "VEYLO_MAIL_FROM"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_MAIL_FROM"
+
+[[services.api.env]]
+key = "VEYLO_MAIL_PASSWORD"
+backend = "cluster"
+ref = "veylo-public-local/VEYLO_MAIL_PASSWORD"

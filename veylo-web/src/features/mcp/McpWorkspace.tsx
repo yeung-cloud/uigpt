@@ -11,7 +11,8 @@ const POLICY_OPTIONS: { value: BackendMcpServer['policy']; label: string }[] = [
 ];
 
 export const McpWorkspace: React.FC = () => {
-  const { mcpServers, addMcpServer, updateMcpPolicy, revokeMcpServer } = useVeyloStore();
+  const { user, mcpServers, addMcpServer, updateMcpPolicy, revokeMcpServer } = useVeyloStore();
+  const servers = user?.commercial ? mcpServers.filter((server) => server.kind === 'builtin') : mcpServers;
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [name, setName] = useState('');
   const [transport, setTransport] = useState('stdio:');
@@ -19,22 +20,22 @@ export const McpWorkspace: React.FC = () => {
   const [policy, setPolicy] = useState<BackendMcpServer['policy']>('prompt');
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg-app)]">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 sm:px-6">
+    <div className="utility-page extensions">
+      <header className="page-bar">
         <h1 className="text-base font-semibold text-[var(--text-primary)]">工具扩展</h1>
-        <button
+        {user?.commercial ? <span className="text-xs text-[var(--text-muted)]">平台统一管理</span> : <button
           type="button"
           onClick={() => setShowCreateForm((v) => !v)}
           className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[var(--accent-hover)]"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>{showCreateForm ? '收起表单' : '添加扩展工具'}</span>
-        </button>
+        </button>}
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-6">
         <div className="mx-auto max-w-4xl space-y-6">
-          {showCreateForm && (
+          {!user?.commercial && showCreateForm && (
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -44,7 +45,7 @@ export const McpWorkspace: React.FC = () => {
                 setDesc('');
                 setShowCreateForm(false);
               }}
-              className="space-y-4 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-5"
+              className="create-panel space-y-4"
             >
               <div className="text-sm font-semibold text-[var(--text-primary)]">连接自定义扩展工具</div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -121,15 +122,15 @@ export const McpWorkspace: React.FC = () => {
             </form>
           )}
 
-          {mcpServers.length === 0 ? (
-            <div className="py-10 text-xs text-[var(--text-muted)]">暂无已连接的工具扩展。</div>
+          {servers.length === 0 ? (
+            <div className="empty-collection">暂无已连接的工具扩展。</div>
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-              {mcpServers.map((srv) => {
+            <div className="item-list">
+              {servers.map((srv) => {
                 const isConnected = srv.status === 'connected';
                 return (
-                  <div key={srv.id} className="p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div key={srv.id}>
+                    <div className="item-row">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-base font-semibold text-[var(--text-primary)]">
@@ -139,7 +140,7 @@ export const McpWorkspace: React.FC = () => {
                             {srv.kind === 'builtin' ? '内置' : '自定义'}
                           </span>
                           <span
-                            className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                            className={`connection-state ${
                               isConnected
                                 ? 'bg-[var(--success-soft)] text-[var(--success)]'
                                 : 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -155,7 +156,7 @@ export const McpWorkspace: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
+                      {!user?.commercial && <div className="item-actions">
                         <select
                           aria-label={`${srv.name} 授权策略`}
                           value={srv.policy}
@@ -179,7 +180,7 @@ export const McpWorkspace: React.FC = () => {
                             <Ban className="h-3.5 w-3.5" /> 停用
                           </button>
                         )}
-                      </div>
+                      </div>}
                     </div>
 
                     {srv.tools.length > 0 && (

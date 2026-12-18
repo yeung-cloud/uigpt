@@ -1,7 +1,7 @@
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -11,16 +11,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from veylo.agent.loop import AgentEngine
+from veylo.domain import metering
 from veylo.domain.assets import AssetService
 from veylo.domain.billing import BillingService, InsufficientCreditsError
+from veylo.domain.commerce import snapshot
 from veylo.domain.models import (
     AgentRun,
     AutomationRun,
     AutomationSchedule,
     Conversation,
     CreditLedger,
+    Usage,
     User,
 )
+from veylo.domain.recovery import close_run
 
 
 class AutomationAccessDeniedError(PermissionError):
@@ -208,6 +212,7 @@ class AutomationService:
         *,
         user_id: str,
         name: str,
+        source: str = "platform",
         instruction: str,
         cron_or_label: str = "0 9 * * 1",
         timezone_name: str = "Asia/Shanghai",
@@ -224,7 +229,7 @@ class AutomationService:
 
         sched = AutomationSchedule(
             user_id=user_id,
-            name=clean_name,
+            name=clean_name, source=source,
             instruction=clean_instruction,
             cron_or_label=clean_cron,
             timezone=timezone_name.strip(),
@@ -272,6 +277,9 @@ class AutomationService:
         if ledger is None or ledger.state != "held":
             return False
         try:
+            entry = await db.get(Usage, idempotency_key)
+            if entry:
+                return await metering.finish(db, entry, release=True)
             await BillingService.release(db, idempotency_key=idempotency_key)
         except (LookupError, ValueError):
             return False
@@ -304,6 +312,9 @@ class AutomationService:
             raise AutomationPausedError(f"自动化计划 '{sched.name}' 已暂停，不启动新周期")
 
         canonical_slot = normalize_slot_utc(scheduled_at_iso)
+        cfg = getattr(self.agent_engine, "settings", None)
+        public = cfg is not None and cfg.commercial
+        plan = await snapshot(db, cfg) if public else {}
 
         # Fast-path idempotency check
         dup_res = await db.execute(
@@ -357,7 +368,14 @@ class AutomationService:
                 await db.commit()
                 raise AutomationPausedError(f"自动化计划 '{sched_name}' 已暂停，不启动新周期")
 
-            if credit_cost > 0:
+            if public:
+                credit_cost = metering.price(plan, "automation", sched.source)
+                idem_key = "automation_" + claimed_id
+                entry = await metering.reserve(db, user_id, claimed_id, "automation", "platform",
+                    dict(maximum=str(credit_cost), version=plan["version"]),
+                    plan["max_parallel"], identifier=idem_key)
+                held = True
+            elif credit_cost > 0:
                 await BillingService.hold(
                     db,
                     user_id=user_id,
@@ -402,7 +420,8 @@ class AutomationService:
             agent_run = AgentRun(
                 conversation_id=conv.id,
                 user_id=user_id,
-                goal=sched_instruction,
+                goal=sched_instruction, source=sched.source,
+                tariff={**plan, "automation_id": claimed_id} if public else {},
                 model_preference="auto",
                 status="queued",
             )
@@ -413,6 +432,9 @@ class AutomationService:
 
             await self.agent_engine.execute_run(db, agent_run)
             if agent_run.status != "completed" or not (agent_run.final_output or "").strip():
+                if public and agent_run.status == "waiting_approval":
+                    await close_run(db, user_id, agent_run.id, "定时任务需要人工授权，请在对话中执行",
+                                    states=("waiting_approval",))
                 if held:
                     await self._release_held_credits_if_needed(db, idempotency_key=idem_key)
                 await db.execute(
@@ -458,7 +480,9 @@ class AutomationService:
                     created_asset_version_id=ver.id,
                 )
             )
-            if held:
+            if public:
+                await metering.finish(db, entry, fixed=credit_cost)
+            elif held:
                 await BillingService.settle(db, idempotency_key=idem_key)
             await db.commit()
             final_run = (
@@ -499,6 +523,8 @@ class AutomationService:
             await db.rollback()
             if held:
                 await self._release_held_credits_if_needed(db, idempotency_key=idem_key)
+            if public and agent_run_id:
+                await close_run(db, user_id, agent_run_id, "定时任务执行中断")
             await db.execute(
                 update(AutomationRun)
                 .where(
@@ -507,7 +533,7 @@ class AutomationService:
                 )
                 .values(
                     status="failed",
-                    summary=f"执行异常: {exc}"[:300],
+                    summary="执行异常，请检查配置或存储" if public else f"执行异常: {exc}"[:300],
                     created_asset_version_id=None,
                 )
             )
@@ -636,6 +662,10 @@ class AutomationScheduler:
 
     async def tick(self, *, now_utc: datetime | None = None) -> list[dict[str, Any]]:
         async with self._tick_lock:
+            cfg = getattr(getattr(self.service, "agent_engine", None), "settings", None)
+            if cfg and cfg.commercial:
+                async with self._session_factory_provider()() as session:
+                    await metering.sweep(session)
             return await self.service.run_due_schedules_once(
                 self._session_factory_provider,
                 now_utc=now_utc,

@@ -1,147 +1,145 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { useVeyloStore } from '../../store/useVeyloStore';
-import { BrandMark } from '../../components/BrandMark';
+import { BrandMark, BrandRibbon } from '../../components/BrandMark';
+import { veyloApi } from '../../lib/apiClient';
+
+type Mode = 'login' | 'register' | 'reset';
+const titles = { login: '登录 Veylo', register: '创建账号', reset: '找回密码' };
+const actions = { login: '登录', register: '创建账号并进入', reset: '重置密码' };
+const field = 'h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-[15px] focus:border-[var(--accent)]';
 
 export const AuthGate: React.FC = () => {
   const { login, register } = useVeyloStore();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof veyloApi.authOptions>>>();
+  const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const emailInput = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+  const [remaining, setRemaining] = useState(0);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr(null);
+  useEffect(() => {
+    let cancelled = false;
+    veyloApi.authOptions().then((data) => {
+      if (!cancelled) setOptions(data);
+    }).catch(() => {
+      if (!cancelled) setErr('无法读取注册设置，请刷新页面后重试。您仍可登录。');
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setRemaining(remaining - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [remaining]);
+
+  function switchMode(next: Mode) {
+    setMode(next);
+    setErr('');
+    setNotice('');
+    setCode('');
+    setPassword('');
+    setRemaining(0);
+  }
+
+  async function submit(operation: 'send' | 'submit') {
+    if (submitting) return;
     setSubmitting(true);
+    setErr('');
+    setNotice('');
     try {
       if (mode === 'login') {
         await login(username.trim(), password);
+      } else if (operation === 'send') {
+        await veyloApi.sendCode(email.trim(), mode);
+        setRemaining(60);
+        setNotice('验证码请求已提交，请查看邮箱。');
+      } else if (options?.verification_required && (Array.from(password).length < 8 || new TextEncoder().encode(password).length > 72)) {
+        setErr('密码至少 8 个字符，最多 72 字节');
+      } else if (mode === 'register') {
+        await register(username.trim(), email.trim(), password, code.trim() || undefined);
       } else {
-        await register(username.trim(), email.trim(), password);
+        await veyloApi.resetPassword(email.trim(), code.trim(), password);
+        switchMode('login');
+        setUsername(email.trim());
+        setNotice('密码已重置，请使用新密码登录。');
       }
     } catch (error) {
-      setErr(error instanceof Error ? error.message : '登录失败，请稍后重试');
+      setErr(error instanceof Error ? error.message : '请求失败，请稍后重试');
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-[var(--bg-app)] px-6 py-12 text-[var(--text-primary)]">
-      <div className="mx-auto w-full max-w-md">
-        <div className="flex items-center gap-3">
-          <BrandMark size="lg" />
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Veylo</h1>
-            <p className="text-sm text-[var(--text-secondary)]">面向办公与内容创作的智能工作台</p>
-          </div>
-        </div>
-
-        <div className="mt-8 border-t border-[var(--border-subtle)] pt-8">
-          <div className="flex gap-6 border-b border-[var(--border-subtle)] text-sm">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setErr(null);
-              }}
-              className={`border-b-2 pb-3 font-medium transition ${
-                mode === 'login'
-                  ? 'border-[var(--accent)] text-[var(--accent-text)]'
-                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              账号登录
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setErr(null);
-              }}
-              className={`border-b-2 pb-3 font-medium transition ${
-                mode === 'register'
-                  ? 'border-[var(--accent)] text-[var(--accent-text)]'
-                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              创建新账号
-            </button>
-          </div>
-
-          {err && (
-            <div
-              role="alert"
-              className="mt-5 flex items-start gap-2 rounded-xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-3.5 text-[13px] text-[var(--danger)]"
-            >
-              <AlertCircle className="mt-0.5 h-[18px] w-[18px] shrink-0" />
-              <span>{err}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            <div>
-              <label htmlFor="auth-username" className="mb-1.5 block text-[13px] font-medium text-[var(--text-secondary)]">
-                用户名
-              </label>
-              <input
-                id="auth-username"
-                required
-                minLength={2}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="请输入用户名"
-                className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-[15px] focus:border-[var(--accent)]"
-              />
-            </div>
-
-            {mode === 'register' && (
-              <div>
-                <label htmlFor="auth-email" className="mb-1.5 block text-[13px] font-medium text-[var(--text-secondary)]">
-                  邮箱
-                </label>
-                <input
-                  id="auth-email"
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-[15px] focus:border-[var(--accent)]"
-                />
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="auth-password" className="mb-1.5 block text-[13px] font-medium text-[var(--text-secondary)]">
-                密码
-              </label>
-              <input
-                id="auth-password"
-                required
-                type="password"
-                minLength={6}
-                maxLength={72}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="至少 6 位密码"
-                className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-[15px] focus:border-[var(--accent)]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="mt-2 h-11 w-full rounded-xl bg-[var(--accent)] text-[15px] font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
-            >
-              {submitting ? '正在进入工作台…' : mode === 'login' ? '登录' : '创建账号并进入'}
-            </button>
-          </form>
-        </div>
+    <main className="auth-layout">
+      <div className="auth-art">
+        <div className="auth-brand"><BrandMark size="lg" />Veylo</div>
+        {BrandRibbon}
+        <p>对话、资料与创作，在同一个工作台。</p>
       </div>
-    </div>
+      <div className="auth-panel">
+        <h1>{titles[mode]}</h1>
+        {mode !== 'reset' && options?.registration_open && (
+          <div className="auth-switch">
+            {(['login', 'register'] as const).map((value) => (
+              <button key={value} type="button" aria-pressed={mode === value}
+                disabled={submitting} onClick={() => switchMode(value)}>
+                {value === 'login' ? '账号登录' : '创建新账号'}
+              </button>
+            ))}
+          </div>
+        )}
+        {err && <div role="alert" className="mt-5 flex gap-2 rounded-xl bg-[var(--danger-soft)] p-3.5 text-[13px] text-[var(--danger)]">
+          <AlertCircle size={18} className="shrink-0" />{err}
+        </div>}
+        {notice && <p role="status" className="mt-4 text-sm text-[var(--success)]">{notice}</p>}
+        <form onSubmit={(event) => { event.preventDefault(); void submit('submit'); }}>
+          <fieldset disabled={submitting} className="mt-6 grid min-w-0 gap-4 text-[13px] font-medium text-[var(--text-secondary)]">
+            {mode !== 'reset' && <label className="grid gap-1.5">
+              {mode === 'login' ? '用户名或邮箱' : '用户名'}
+              <input required minLength={mode === 'login' ? 1 : 2} maxLength={mode === 'login' ? 128 : 64} autoComplete="username" value={username}
+                onChange={(e) => setUsername(e.target.value)} placeholder={mode === 'login' ? '请输入用户名或邮箱' : '请输入用户名'} className={field} />
+            </label>}
+            {mode !== 'login' && <label className="grid gap-1.5">
+              邮箱
+              <input ref={emailInput} required type="email" maxLength={128} autoComplete="email" value={email}
+                onChange={(e) => { setEmail(e.target.value); setCode(''); }} placeholder="name@company.com" className={field} />
+            </label>}
+            {mode !== 'login' && options?.verification_required && <div>
+              <label htmlFor="auth-code">邮箱验证码</label>
+              <div className="mt-1.5 flex gap-2">
+                <input id="auth-code" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="6 位数字" value={code}
+                  onChange={(e) => setCode(e.target.value)} className={field} />
+                <button className="shrink-0 rounded-xl bg-[var(--accent-soft)] px-3 text-[var(--accent-text)] disabled:opacity-50"
+                  type="button" disabled={remaining > 0} onClick={() => { if (emailInput.current?.reportValidity()) void submit('send'); }}>
+                  {remaining ? `${remaining} 秒后重发` : '发送验证码'}
+                </button>
+              </div>
+            </div>}
+            <label className="grid gap-1.5">
+              {mode === 'reset' ? '新密码' : '密码'}
+              <input required type="password" minLength={mode === 'login' ? 1 : options?.verification_required ? 8 : 6} maxLength={72} value={password}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                onChange={(e) => setPassword(e.target.value)} placeholder={mode !== 'login' && options?.verification_required ? '至少 8 个字符，最多 72 字节' : '请输入密码'} className={field} />
+            </label>
+            <button type="submit" className="mt-2 h-11 w-full rounded-xl bg-[var(--accent)] text-[15px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50">
+              {submitting ? '正在提交…' : actions[mode]}
+            </button>
+            {options?.verification_required && mode !== 'register' && (
+              <button type="button" className="justify-self-end text-[var(--accent-text)]" onClick={() => switchMode(mode === 'reset' ? 'login' : 'reset')}>
+                {mode === 'reset' ? '返回登录' : '忘记密码？'}
+              </button>
+            )}
+          </fieldset>
+        </form>
+      </div>
+    </main>
   );
 };

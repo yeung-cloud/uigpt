@@ -5,6 +5,7 @@ export type WorkspaceTab =
   | 'space'
   | 'mcp'
   | 'automations'
+  | 'admin'
   | 'settings';
 
 export type ThemeMode = 'light' | 'dark';
@@ -197,7 +198,7 @@ export interface CreditLedgerItem {
   idempotencyKey: string;
   action: string;
   amount: number;
-  state: 'held' | 'settled' | 'released';
+  state: import('./commerce').LedgerState;
   timestamp: string;
 }
 

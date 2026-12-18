@@ -3,7 +3,7 @@ from typing import Any
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Request, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,11 +32,11 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, username: str) -> str:
-    settings = get_settings()
+def create_access_token(user_id: str, username: str, settings=None, version=0) -> str:
+    settings = settings or get_settings()
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
-        "sub": user_id,
+        "sub": user_id, "ver": version,
         "username": username,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.jwt_expire_minutes)).timestamp()),
@@ -44,8 +44,8 @@ def create_access_token(user_id: str, username: str) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-def decode_access_token(token: str) -> dict[str, Any]:
-    settings = get_settings()
+def decode_access_token(token: str, settings=None) -> dict[str, Any]:
+    settings = settings or get_settings()
     try:
         return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError as exc:
@@ -56,6 +56,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -64,13 +65,14 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="未提供有效的访问令牌",
         )
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(credentials.credentials, request.app.state.settings)
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="令牌缺少用户标识")
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
-    if user is None or not user.is_active:
+    if (user is None or not user.is_active or user.token_version != payload.get("ver", 0)
+            or (request.app.state.settings.commercial and not user.verified)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在或已禁用")
     return user

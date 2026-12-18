@@ -1,3 +1,4 @@
+import { approvalCost, HistoricalUsage, RunUsage, SourcePicker, useTaskRestriction } from '../commerce/Services';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
@@ -11,7 +12,7 @@ import {
   FileText,
   CheckCircle2,
   Plus,
-  Trash2,
+  ChevronDown,
   Search,
   BarChart3,
   Image as ImageIcon,
@@ -21,7 +22,8 @@ import {
   Clock,
 } from 'lucide-react';
 import { useVeyloStore } from '../../store/useVeyloStore';
-import { BrandMark } from '../../components/BrandMark';
+import { ConversationHistory } from './ConversationHistory';
+import { BrandMark, BrandRibbon } from '../../components/BrandMark';
 import { AssetPreview, DownloadAssetButton } from '../../components/AssetPreview';
 import {
   extractRunDeliverableVersionIds,
@@ -52,6 +54,7 @@ const QUICK_ACTIONS = [
 
 export const ChatWorkspace: React.FC = () => {
   const {
+    user,
     models,
     selectedModelId,
     conversations,
@@ -67,7 +70,6 @@ export const ChatWorkspace: React.FC = () => {
     setSelectedModelId,
     startNewConversation,
     selectConversation,
-    deleteConversation,
     revokeConversationOutbound,
     sendChatMessage,
     steerActiveRun,
@@ -97,7 +99,8 @@ export const ChatWorkspace: React.FC = () => {
   const isApprovalSubmitting = pendingApproval
     ? submittingApprovalIds.includes(pendingApproval.id)
     : submittingApprovalIds.length > 0;
-  const cannotSend = isRunning || isSendingChat || hasPendingApproval || isApprovalSubmitting;
+  const restriction = useTaskRestriction();
+  const cannotSend = !!restriction || isRunning || isSendingChat || hasPendingApproval || isApprovalSubmitting;
   const visibleMessages = messages.filter((m) => m.role !== 'tool');
   const isEmptyState = visibleMessages.length === 0 && !activeRun;
 
@@ -165,6 +168,7 @@ export const ChatWorkspace: React.FC = () => {
 
   const renderComposer = (prominent: boolean) => (
     <div className="w-full">
+      {restriction && <p className="mb-2 text-xs text-[var(--warning)]">{restriction}</p>}
       {isRunning && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3.5 py-2.5">
           <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-[var(--accent)]" />
@@ -274,13 +278,13 @@ export const ChatWorkspace: React.FC = () => {
 
       <form
         onSubmit={handleSubmit}
-        className={`flex flex-col rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-composer)] transition focus-within:border-[var(--accent)]/60 ${
-          prominent ? 'px-5 pb-3.5 pt-4' : 'px-4 pb-3 pt-3.5'
+        className={`composer ${
+          prominent ? 'composer-home' : ''
         }`}
       >
         <textarea
           ref={textareaRef}
-          rows={prominent ? 3 : 2}
+          rows={2}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -289,13 +293,14 @@ export const ChatWorkspace: React.FC = () => {
               void handleSubmit(e);
             }
           }}
-          placeholder="输入你的任务或问题…"
+          aria-label="任务或问题"
+          placeholder="输入任务，或上传文件开始分析…"
           className={`w-full resize-none bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-            prominent ? 'min-h-[84px] text-base leading-relaxed' : 'max-h-40 text-[15px] leading-6'
+            prominent ? 'min-h-[60px] text-base leading-relaxed' : 'max-h-40 text-[15px] leading-6'
           }`}
         />
 
-        <div className="mt-2.5 flex items-center justify-between gap-2">
+        <div className="composer-tools">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -329,99 +334,50 @@ export const ChatWorkspace: React.FC = () => {
     </div>
   );
 
-  const renderHistoryList = (onSelectDone?: () => void) => (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
-        <span className="text-[13px] font-semibold text-[var(--text-secondary)]">
-          历史对话 ({conversations.length})
-        </span>
-        <button
-          type="button"
-          onClick={() => {
-            startNewConversation();
-            onSelectDone?.();
-          }}
-          className="inline-flex h-9 items-center gap-1 rounded-[10px] bg-[var(--accent)] px-3 text-[13px] font-medium text-white transition hover:bg-[var(--accent-hover)]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>新建</span>
-        </button>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-2.5">
-        <div className="flex flex-col gap-1">
-          {conversations.map((c) => {
-            const isCurrent = activeConversationId === c.id;
-            return (
-              <div
-                key={c.id}
-                className={`group flex items-center justify-between rounded-[10px] px-3 py-2.5 text-sm transition ${
-                  isCurrent
-                    ? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)] ring-1 ring-[var(--border-subtle)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/75 hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    void selectConversation(c.id);
-                    onSelectDone?.();
-                  }}
-                  className="min-w-0 flex-1 truncate text-left"
-                >
-                  {c.title}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteConversation(c.id)}
-                  className="ml-2 shrink-0 rounded-lg p-1 text-[var(--text-muted)] opacity-60 transition hover:text-[var(--danger)] group-hover:opacity-100"
-                  title="删除对话"
-                  aria-label={`删除对话 ${c.title}`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-
   return (
     <div className="flex h-full min-w-0 flex-1 overflow-hidden">
-      {/* 有历史时才展示桌面端固定历史栏，无历史时不占空白列 */}
-      {hasHistory && (
-        <aside
-          aria-label="历史对话列表"
-          className="hidden w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-subtle)] lg:flex"
-        >
-          {renderHistoryList()}
-        </aside>
-      )}
-
       {/* 主对话区域 */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-app)]">
-        <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="chat-header">
+          <div className="chat-context">
             {hasHistory && (
               <button
                 type="button"
                 onClick={() => setMobileHistoryOpen((v) => !v)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] px-3 text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] lg:hidden"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] px-3 text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] compact-history"
               >
                 <History className="h-[18px] w-[18px]" />
                 <span>{mobileHistoryOpen ? '返回' : '历史'}</span>
               </button>
             )}
 
-            <span className="shrink-0 text-base font-semibold tracking-tight text-[var(--text-primary)]">
-              Veylo
-            </span>
+            <div className="model-picker">
+              <label className="sr-only" htmlFor="model-select">
+                选择模型
+              </label>
+              <select
+                id="model-select"
+                value={selectedModelId}
+                onChange={(e) => setSelectedModelId(e.target.value)}
+              >
+                {models.length === 0 ? (
+                  <option value="auto">智能调度</option>
+                ) : (
+                  models.map((m) => (
+                    <option key={m.id} value={m.id} disabled={!m.available} title={m.unavailable_reason ?? undefined}>
+                      {m.label}
+                      {m.available ? '' : '（暂不可用）'}
+                    </option>
+                  ))
+                )}
+              </select>
+              <ChevronDown size={15} aria-hidden="true" />
+            </div>
 
+            <SourcePicker />
             {activeConv && !isEmptyState && (
               <>
-                <span className="text-[var(--border-strong)]" aria-hidden="true">
+                <span className="conversation-divider" aria-hidden="true">
                   /
                 </span>
                 <h1 className="truncate text-sm font-medium text-[var(--text-secondary)]">
@@ -431,7 +387,7 @@ export const ChatWorkspace: React.FC = () => {
             )}
 
             {activeConv?.private_data_approved && (
-              <div className="flex shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--success)]/30 bg-[var(--success-soft)] px-2.5 py-1 text-[13px] text-[var(--success)]">
+              <div className="conversation-permission flex shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--success)]/30 bg-[var(--success-soft)] px-2.5 py-1 text-[13px] text-[var(--success)]">
                 <span>已授权资料</span>
                 <button
                   type="button"
@@ -459,27 +415,6 @@ export const ChatWorkspace: React.FC = () => {
                 <span>新对话</span>
               </button>
             )}
-
-            <label className="sr-only" htmlFor="model-select">
-              选择模型
-            </label>
-            <select
-              id="model-select"
-              value={selectedModelId}
-              onChange={(e) => setSelectedModelId(e.target.value)}
-              className="h-9 max-w-[160px] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] sm:max-w-[200px]"
-            >
-              {models.length === 0 ? (
-                <option value="auto">智能调度</option>
-              ) : (
-                models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                    {m.available ? '' : '（暂不可用）'}
-                  </option>
-                ))
-              )}
-            </select>
           </div>
         </header>
 
@@ -505,20 +440,19 @@ export const ChatWorkspace: React.FC = () => {
 
         {/* 移动端历史页面（页内切换，无遮罩抽屉） */}
         {mobileHistoryOpen && hasHistory ? (
-          <div className="flex-1 overflow-hidden bg-[var(--bg-subtle)] lg:hidden">
-            {renderHistoryList(() => setMobileHistoryOpen(false))}
+          <div className="flex-1 overflow-hidden bg-[var(--bg-subtle)] compact-history">
+            <ConversationHistory onSelectDone={() => setMobileHistoryOpen(false)} />
           </div>
         ) : isEmptyState ? (
-          /* 首屏空态：740px 居中主区，左对齐 36px 标题 + 一体式 18px 圆角输入框 + 轻盈横排提示按钮 */
-          <div className="flex flex-1 overflow-y-auto px-5 py-12 sm:px-8">
-            <div className="mx-auto my-auto flex w-full max-w-[740px] flex-col items-start">
-              <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-[var(--text-primary)] sm:text-[36px]">
-                今天想完成什么？
-              </h1>
-
-              <div className="mt-6 w-full">{renderComposer(true)}</div>
-
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+          /* 新对话 */
+          <div className="chat-start">
+            <div className="chat-intro">
+              <div className="chat-heading">
+                <h1>今天想完成什么？</h1>
+                {BrandRibbon}
+              </div>
+              {renderComposer(true)}
+              <div className="quick-actions">
                 {QUICK_ACTIONS.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -534,9 +468,8 @@ export const ChatWorkspace: React.FC = () => {
                         setInput(item.prompt);
                         textareaRef.current?.focus();
                       }}
-                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                     >
-                      <Icon className="h-[18px] w-[18px] text-[var(--accent)]" />
+                      <Icon size={17} />
                       <span>{item.title}</span>
                     </button>
                   );
@@ -580,14 +513,16 @@ export const ChatWorkspace: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <BrandMark size="sm" />
                         <span className="text-sm font-semibold text-[var(--text-primary)]">Veylo</span>
+                        {user?.commercial && msg.run_id && msg.run_id !== activeRun?.id && <HistoricalUsage id={msg.run_id} />}
                       </div>
-                      <div className="whitespace-pre-wrap pl-9 text-[15px] leading-7 text-[var(--text-primary)]">
+                      <div className="whitespace-pre-wrap pl-9 text-base leading-7 text-[var(--text-primary)]">
                         {msg.content}
                       </div>
                     </div>
                   );
                 })}
 
+                {activeRun && <RunUsage run={activeRun} />}
                 {/* 紧凑中文执行步骤 */}
                 {activeRun && compactSteps.length > 0 && (
                   <div className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5">
@@ -737,9 +672,9 @@ export const ChatWorkspace: React.FC = () => {
                             </div>
                           </div>
                           <div>
-                            <div className="text-[var(--text-muted)]">预计消耗</div>
+                            <div className="text-[var(--text-muted)]">费用说明</div>
                             <div className="mt-0.5 font-semibold tabular-nums text-[var(--text-primary)]">
-                              {pendingApproval.estimated_credits} 积分
+                              {approvalCost(pendingApproval, activeRun?.source)}
                             </div>
                           </div>
                           <div>
@@ -788,7 +723,7 @@ export const ChatWorkspace: React.FC = () => {
               </div>
             </div>
 
-            <div className="shrink-0 bg-[var(--bg-app)] px-4 pb-4 pt-2 sm:px-8">
+            <div className="chat-footer">
               <div className="mx-auto w-full max-w-[740px]">{renderComposer(false)}</div>
             </div>
           </>

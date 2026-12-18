@@ -1,3 +1,4 @@
+import type { ServiceOptions } from '../types/commerce';
 import { create } from 'zustand';
 import {
   veyloApi,
@@ -122,6 +123,11 @@ interface VeyloState {
   // Auth & Bootstrapped backend data
   authLoading: boolean;
   user: BackendUser | null;
+  services: ServiceOptions | null;
+  servicesBusy: boolean;
+  serviceUncertain: boolean;
+  refreshServices: (change?: () => Promise<unknown>) => Promise<void>;
+  refreshBalance: () => Promise<void>;
   models: BackendModelOption[];
   selectedModelId: string;
 
@@ -168,7 +174,7 @@ interface VeyloState {
   // Auth & Refresh
   bootstrapSession: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string) => Promise<void>;
+  register: (username: string, email: string, password: string, code?: string) => Promise<void>;
   logout: () => void;
   refreshAllData: () => Promise<void>;
 
@@ -247,6 +253,15 @@ interface VeyloState {
 const MAX_SSE_RECONNECTS = 2;
 
 export const useVeyloStore = create<VeyloState>((set, get) => {
+  let balanceSeq = 0;
+  const sourceForTask = () => {
+    const { user, services, servicesBusy } = get();
+    if (!user?.commercial) return undefined;
+    const source = services?.source ?? user.source;
+    if (servicesBusy || get().serviceUncertain || !source) throw new Error('服务来源尚未确认，请稍后重试或在设置中刷新');
+    return source;
+  };
+
   const streamAndFinalizeChatRun = async (
     runId: string,
     initialSeq: number,
@@ -339,21 +354,18 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
     try {
       const finalRun = await veyloApi.getRun(runId);
       if (switchSeq !== conversationSwitchSeq || authSeq !== authSessionSeq) return;
-      const [conversations, messages, me, assets, creditLedger] = await Promise.all([
+      const [conversations, messages, assets] = await Promise.all([
         veyloApi.listConversations().catch(() => get().conversations),
         veyloApi.getConversationMessages(finalRun.conversation_id).catch(() => get().messages),
-        veyloApi.getMe().catch(() => get().user),
         veyloApi.listAssets().catch(() => get().assets),
-        veyloApi.listLedger().catch(() => get().creditLedger),
+        get().refreshBalance(),
       ]);
       if (switchSeq !== conversationSwitchSeq || authSeq !== authSessionSeq) return;
       set({
         activeRun: finalRun,
         conversations,
         messages,
-        user: me,
         assets,
-        creditLedger,
         errorMessage:
           streamError && (finalRun.status === 'queued' || finalRun.status === 'running')
             ? '实时进度连接中断，刷新后可继续查看'
@@ -423,11 +435,10 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
     try {
       const finalRun = await veyloApi.getRun(runId);
       if (myStudioSeq !== imageStudioRunSeq) return;
-      const [conversations, me, assets, creditLedger] = await Promise.all([
+      const [conversations, assets] = await Promise.all([
         veyloApi.listConversations().catch(() => get().conversations),
-        veyloApi.getMe().catch(() => get().user),
         veyloApi.listAssets().catch(() => get().assets),
-        veyloApi.listLedger().catch(() => get().creditLedger),
+        get().refreshBalance(),
       ]);
       if (myStudioSeq !== imageStudioRunSeq) return;
 
@@ -447,9 +458,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
         imageStudioRun: finalRun,
         imageStudioResultVersionIds: mergedVersions,
         conversations,
-        user: me,
         assets,
-        creditLedger,
       });
     } catch (err) {
       if (myStudioSeq !== imageStudioRunSeq) return;
@@ -466,6 +475,9 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
 
     authLoading: true,
     user: null,
+    services: null,
+    servicesBusy: false,
+    serviceUncertain: false,
     models: [],
     selectedModelId: 'auto',
 
@@ -497,7 +509,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
 
     setActiveTab: (tab) =>
       set((s) => ({
-        previousTab: tab === 'settings' && s.activeTab !== 'settings' ? s.activeTab : s.previousTab,
+        previousTab: tab === 'settings' && s.activeTab !== 'settings' && s.activeTab !== 'admin' ? s.activeTab : s.previousTab,
         activeTab: tab,
       })),
     leaveSettings: () =>
@@ -514,9 +526,6 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       const myAuthSeq = ++authSessionSeq;
       set({ authLoading: true, errorMessage: null });
       try {
-        const models = await veyloApi.listModels().catch(() => []);
-        if (myAuthSeq !== authSessionSeq) return;
-        set({ models });
         if (!veyloApi.getToken()) {
           if (myAuthSeq !== authSessionSeq) return;
           set({ user: null, authLoading: false });
@@ -558,7 +567,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       await get().refreshAllData();
     },
 
-    register: async (username, email, password) => {
+    register: async (username, email, password, code) => {
       abortActiveChatStream();
       abortImageStudioStream();
       const myAuthSeq = ++authSessionSeq;
@@ -566,7 +575,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       conversationListSeq += 1;
       imageStudioRunSeq += 1;
       set({ errorMessage: null });
-      const res = await veyloApi.register(username, email, password);
+      const res = await veyloApi.register(username, email, password, code);
       if (myAuthSeq !== authSessionSeq) return;
       set((s) => ({
         user: res.user,
@@ -596,6 +605,11 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
         previousTab: 'chat',
         authLoading: false,
         user: null,
+        services: null,
+        servicesBusy: false,
+        serviceUncertain: false,
+        models: [],
+        selectedModelId: 'auto',
         conversations: [],
         activeConversationId: null,
         messages: [],
@@ -622,11 +636,52 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       }));
     },
 
+    refreshServices: async (change) => {
+      if (!get().user?.commercial || get().servicesBusy) return;
+      const session = authSessionSeq;
+      set({ servicesBusy: true, errorMessage: null });
+      try {
+        if (change) {
+          await change();
+          if (session !== authSessionSeq) return;
+          set({ services: null, models: [], selectedModelId: 'auto', serviceUncertain: true,
+            user: { ...get().user!, source: undefined }, toastMessage: '服务设置已保存' });
+        }
+        const [services, models] = await Promise.all([veyloApi.services(), veyloApi.listModels()]);
+        if (session !== authSessionSeq) return;
+        set({ services, models, serviceUncertain: false, user: { ...get().user!, source: services.source },
+          selectedModelId: models.some(model => model.id === get().selectedModelId && model.available)
+            ? get().selectedModelId : 'auto' });
+      } catch (err) {
+        if (session !== authSessionSeq) return;
+        set({ serviceUncertain: true, services: null, models: [],
+          errorMessage: err instanceof Error ? err.message : '服务设置更新失败，请刷新' });
+      } finally {
+        if (session === authSessionSeq) set({ servicesBusy: false });
+      }
+    },
+
+    refreshBalance: async () => {
+      const session = authSessionSeq;
+      const request = ++balanceSeq;
+      try {
+        const [user, creditLedger] = await Promise.all([veyloApi.getMe(), veyloApi.listLedger()]);
+        if (session === authSessionSeq && request === balanceSeq) set({ user, creditLedger });
+      } catch {
+        if (session === authSessionSeq && request === balanceSeq) {
+          set({ errorMessage: '积分信息刷新失败，请稍后刷新核对' });
+        }
+      }
+    },
+
     refreshAllData: async () => {
       if (!veyloApi.getToken()) return;
       const myAuthSeq = authSessionSeq;
       const mySwitchSeq = conversationSwitchSeq;
       const myListSeq = ++conversationListSeq;
+      const billingRequest = ++balanceSeq;
+      const commercial = get().user?.commercial;
+      if (commercial) void get().refreshServices();
       try {
         const [
           me,
@@ -641,7 +696,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
           creditLedger,
         ] = await Promise.all([
           veyloApi.getMe(),
-          veyloApi.listModels(),
+          commercial ? [] : veyloApi.listModels(),
           veyloApi.listConversations(),
           veyloApi.listAssets(),
           veyloApi.listCanvases(),
@@ -655,8 +710,8 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
         if (myAuthSeq !== authSessionSeq || !veyloApi.getToken()) return;
 
         set((s) => ({
-          user: me,
-          models,
+          user: billingRequest === balanceSeq ? me : s.user,
+          models: commercial ? s.models : models,
           conversations: myListSeq === conversationListSeq ? conversations : s.conversations,
           assets,
           canvases,
@@ -664,7 +719,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
           mcpServers,
           automations,
           memories,
-          creditLedger,
+          creditLedger: billingRequest === balanceSeq ? creditLedger : s.creditLedger,
         }));
 
         if (mySwitchSeq === conversationSwitchSeq) {
@@ -880,6 +935,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
         const created = await veyloApi.createRun({
           goal: trimmed,
           conversation_id: activeConversationId,
+          source: sourceForTask(),
           model_preference: selectedModelId,
           attached_version_ids: chatDraftVersionIds,
           background: true,
@@ -961,12 +1017,11 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
         ) {
           return;
         }
-        const [conversations, messages, me, assets, creditLedger] = await Promise.all([
+        const [conversations, messages, assets] = await Promise.all([
           veyloApi.listConversations().catch(() => get().conversations),
           veyloApi.getConversationMessages(updated.conversation_id),
-          veyloApi.getMe(),
           veyloApi.listAssets(),
-          veyloApi.listLedger(),
+          get().refreshBalance(),
         ]);
         const currentRunAfterLoad = get().activeRun?.id ?? null;
         if (
@@ -987,9 +1042,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
           activeRun: updated,
           conversations,
           messages,
-          user: me,
           assets,
-          creditLedger,
           toastMessage:
             decision === 'approved'
               ? '已同意并继续执行'
@@ -1088,6 +1141,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       set({ errorMessage: null });
       try {
         const res = await veyloApi.scultaModel(name, script);
+        if (get().user?.commercial) void get().refreshBalance();
         const assets = await veyloApi.listAssets();
         set({ assets, toastMessage: `已导出 3D 模型：${res.name}` });
         if (get().activeCanvas) {
@@ -1127,6 +1181,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
         const created = await veyloApi.createRun({
           goal,
           conversation_id: null,
+          source: sourceForTask(),
           model_preference: selectedModelId,
           attached_version_ids: referenceVersionId ? [referenceVersionId] : [],
           requires_vision: Boolean(referenceVersionId),
@@ -1160,11 +1215,11 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       const beforeAssetIds = new Set(get().assets.map((a) => a.id));
       try {
         const updated = await veyloApi.decideApproval(approvalId, decision, approveForConversation);
-        const [conversations, me, assets, creditLedger] = await Promise.all([
+        if (myStudioSeq !== imageStudioRunSeq) return;
+        const [conversations, assets] = await Promise.all([
           veyloApi.listConversations().catch(() => get().conversations),
-          veyloApi.getMe().catch(() => get().user),
           veyloApi.listAssets().catch(() => get().assets),
-          veyloApi.listLedger().catch(() => get().creditLedger),
+          get().refreshBalance(),
         ]);
         if (myStudioSeq !== imageStudioRunSeq) return;
 
@@ -1184,9 +1239,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
             new Set([...get().imageStudioResultVersionIds, ...eventVersionIds, ...newImageVersionIds])
           ),
           conversations,
-          user: me,
           assets,
-          creditLedger,
           toastMessage: decision === 'approved' ? '已同意并继续生成' : '已拒绝，未继续生成',
         });
 
@@ -1232,6 +1285,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
       set({ errorMessage: null });
       try {
         await veyloApi.renderVideoProject(proj.id);
+        if (get().user?.commercial) void get().refreshBalance();
         const [detail, assets] = await Promise.all([
           veyloApi.getVideoProject(proj.id),
           veyloApi.listAssets(),
@@ -1266,7 +1320,7 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
     },
 
     createAutomation: async (name, instruction, cronOrLabel) => {
-      await veyloApi.createAutomation(name, instruction, cronOrLabel);
+      await veyloApi.createAutomation(name, instruction, cronOrLabel, undefined, sourceForTask());
       const automations = await veyloApi.listAutomations();
       set({ automations, toastMessage: `已创建定时任务：${name}` });
     },
@@ -1284,32 +1338,42 @@ export const useVeyloStore = create<VeyloState>((set, get) => {
     },
 
     triggerAutomationNow: async (scheduleId) => {
-      set({ errorMessage: null });
+      const session = authSessionSeq;
+      set({ errorMessage: null, toastMessage: null });
       try {
-        const iso = new Date().toISOString();
-        const res = await veyloApi.triggerAutomation(scheduleId, iso);
-        const [me, assets, creditLedger] = await Promise.all([
-          veyloApi.getMe(),
-          veyloApi.listAssets(),
-          veyloApi.listLedger(),
+        const res = await veyloApi.triggerAutomation(scheduleId, new Date().toISOString());
+        if (session !== authSessionSeq) return;
+        const [assets] = await Promise.all([
+          veyloApi.listAssets().catch(() => get().assets),
+          get().refreshBalance(),
         ]);
-        set({
-          user: me,
-          assets,
-          creditLedger,
-          toastMessage: res.is_duplicate ? '当前时段已执行过，无需重复运行' : '定时任务已执行完成',
-        });
+        if (session !== authSessionSeq) return;
+        const status: Record<string, string> = {
+          completed: '定时任务已执行完成', failed: '定时任务执行失败', cancelled: '定时任务已取消',
+          queued: '定时任务已排队', running: '定时任务执行中',
+        };
+        const message = [res.is_duplicate && '当前时段已触发', status[res.status] ?? '定时任务未完成', res.summary]
+          .filter(Boolean).join(' · ');
+        if (['completed', 'running', 'queued'].includes(res.status)) {
+          set({ assets, toastMessage: message });
+        } else {
+          set({ assets, errorMessage: message });
+        }
       } catch (err) {
-        set({ errorMessage: err instanceof Error ? err.message : '执行定时任务失败' });
+        if (session !== authSessionSeq) return;
+        await get().refreshBalance();
+        if (session === authSessionSeq) set({ errorMessage: err instanceof Error ? err.message : '执行定时任务失败' });
       }
     },
 
     toggleMemoryEnabled: async () => {
       const user = get().user;
       if (!user) return;
+      const session = authSessionSeq;
       const res = await veyloApi.toggleMemory(!user.memory_enabled);
+      if (session !== authSessionSeq) return;
       set({
-        user: { ...user, memory_enabled: res.memory_enabled },
+        user: { ...get().user!, memory_enabled: res.memory_enabled },
         toastMessage: res.memory_enabled ? '已开启长期记忆' : '已关闭长期记忆',
       });
     },

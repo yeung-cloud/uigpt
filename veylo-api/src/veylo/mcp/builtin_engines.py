@@ -1,8 +1,10 @@
-from dataclasses import dataclass
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from veylo.core.sandbox import isolated, read_output
 
 
 @dataclass
@@ -18,13 +20,14 @@ def run_real_sculta_eval(
     script: str,
     unit: str = "mm",
     timeout_sec: int = 45,
+    sandbox: bool = False,
 ) -> ScultaRealResult:
     """Execute the REAL Sculta Rust/WASM 3D modeling engine via native `sculta` or `npx -y sculta-3d`.
 
     Never falls back to a fake hardcoded cube; raises RuntimeError if Sculta is unavailable or fails strict validation.
     """
     sculta_bin = shutil.which("sculta")
-    npx_bin = shutil.which("npx")
+    npx_bin = None if sandbox else shutil.which("npx")
     if not sculta_bin and not npx_bin:
         raise RuntimeError("未找到本机 sculta 或 npx，无法执行真实 Sculta 3D 建模。")
 
@@ -46,7 +49,9 @@ def run_real_sculta_eval(
             "--render",
             str(out_png),
         ]
-        proc = subprocess.run(
+        if sandbox and (not sculta_bin or unit not in ("mm", "cm", "m", "in") or len(script) > 50000):
+            raise RuntimeError("建模引擎、单位或输入不可用")
+        proc = isolated(tmp_path, cmd, input=script, timeout=timeout_sec) if sandbox else subprocess.run(
             cmd,
             input=script,
             capture_output=True,
@@ -57,14 +62,14 @@ def run_real_sculta_eval(
             err_msg = (proc.stderr or proc.stdout or "unknown error").strip()
             raise RuntimeError(f"Sculta 严格建模执行失败: {err_msg[-400:]}")
 
-        glb_bytes = out_glb.read_bytes()
-        png_bytes = out_png.read_bytes() if out_png.is_file() else None
+        glb_bytes = read_output(out_glb)
+        png_bytes = read_output(out_png) if out_png.is_file() else None
 
     return ScultaRealResult(
         glb_bytes=glb_bytes,
         preview_png_bytes=png_bytes,
         engine_used="sculta-native-cli" if sculta_bin else "sculta-3d-wasm-cli",
-        stdout_summary=(proc.stdout or "").strip()[:1000],
+        stdout_summary="已完成隔离建模" if sandbox else (proc.stdout or "").strip()[:1000],
     )
 
 
@@ -79,6 +84,7 @@ class VideoCompositionResult:
 
 def _compose_real_shots_with_ffmpeg(
     *,
+    sandbox: bool = False,
     shot_media: list[tuple[bytes, str, int]],
     title: str,
 ) -> VideoCompositionResult:
@@ -165,7 +171,11 @@ def _compose_real_shots_with_ffmpeg(
                     str(seg_out),
                 ]
 
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+            if sandbox:
+                cmd[1:1] = ["-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                            "-format_whitelist", "image2,png_pipe,jpeg_pipe,webp_pipe,mov", "-threads", "1"]
+                cmd[-1:-1] = ["-threads", "2"]
+            proc = isolated(tmp, cmd, timeout=45) if sandbox else subprocess.run(cmd, capture_output=True, text=True, timeout=45)
             if proc.returncode != 0 or not seg_out.is_file():
                 raise RuntimeError(f"镜头 {idx + 1} 转码失败: {proc.stderr[-300:]}")
             segment_paths.append(seg_out)
@@ -197,12 +207,22 @@ def _compose_real_shots_with_ffmpeg(
             f"title={title}",
             str(final_out),
         ]
-        proc = subprocess.run(concat_cmd, capture_output=True, text=True, timeout=60)
+        if sandbox:
+            concat_cmd[1:1] = ["-nostdin", "-protocol_whitelist", "file", "-threads", "1"]
+            concat_cmd[-1:-1] = ["-threads", "2"]
+        proc = isolated(tmp, concat_cmd, timeout=60) if sandbox else subprocess.run(concat_cmd, capture_output=True, text=True, timeout=60)
         if proc.returncode != 0 or not final_out.is_file():
             raise RuntimeError(f"多镜头拼接失败: {proc.stderr[-300:]}")
 
+        if sandbox:
+            probe = isolated(tmp, [shutil.which("ffprobe"), "-v", "error", "-show_entries",
+                "format=duration", "-of", "csv=p=0", str(final_out)], timeout=10)
+            actual = float(probe.stdout.strip())
+            if not 0 < actual <= total_dur + 1:
+                raise RuntimeError("成片时长无效")
+            total_dur = actual
         return VideoCompositionResult(
-            mp4_bytes=final_out.read_bytes(),
+            mp4_bytes=read_output(final_out),
             engine_used="ffmpeg-real-shot-composer",
             duration_sec=float(total_dur),
             shot_count=len(shot_media),

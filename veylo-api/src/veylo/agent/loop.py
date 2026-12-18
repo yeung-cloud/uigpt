@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from veylo.agent.runner import RunEventBroker
 from veylo.core.config import Settings
+from veylo.domain import metering
 from veylo.domain.assets import AssetService
 from veylo.domain.billing import BillingService, InsufficientCreditsError
 from veylo.domain.models import (
@@ -22,8 +23,10 @@ from veylo.domain.models import (
     User,
     UserMemory,
 )
+from veylo.domain.recovery import close_run
 from veylo.providers.llm import LLMProvider, ModelUnavailableError
 from veylo.tools.base import ToolContext, ToolHandler, ToolRouter, requires_tool_approval
+from veylo.tools.public import outbound
 
 
 TERMINAL_RUN_STATUSES = ("completed", "failed", "cancelled")
@@ -158,6 +161,11 @@ class AgentEngine:
         event_type: str,
         payload: dict[str, Any],
     ) -> RunEvent:
+        if event_type == "approval.required" and (run.tariff or {}).get("automation_id"):
+            # Close interactive work BEFORE the approval transaction becomes visible.
+            message = "定时任务需要人工授权，请在对话中执行"
+            await close_run(db, run.user_id, run.id, message, states=("waiting_approval",))
+            event_type, payload = "run.failed", {"error": message}
         await db.execute(
             update(AgentRun)
             .where(AgentRun.id == run.id)
@@ -651,9 +659,17 @@ class AgentEngine:
         extra_handlers: list[ToolHandler] | None = None,
     ) -> AgentRun:
         cancel_event = self.get_cancel_event(run.id)
+
+        async def outbound_guard():
+            return not await self._is_cancelled(db, run, cancel_event) and await self._check_outbound_authorized(
+                db, run, run_has_private_data=run_has_private_data,
+                private_data_approved_for_run=private_data_approved_for_run, start_rev_gen=start_rev_gen)
+
         attached_ids = list(attached_version_ids or [])
 
         # Build effective per-run tool lookup (built-in + dynamically discovered user MCP tools)
+        if self.settings.commercial:
+            extra_handlers = list(outbound(self.settings, run, outbound_guard)) if run.tariff else []
         dynamic_map: dict[str, ToolHandler] = {h.name: h for h in (extra_handlers or [])}
 
         def _resolve_handler(name: str) -> ToolHandler | None:
@@ -669,7 +685,7 @@ class AgentEngine:
         started = await self._atomic_update_run(
             db,
             run,
-            allowed_from=("queued", "waiting_approval", "running"),
+            allowed_from=("queued",) if self.settings.commercial else ("queued", "waiting_approval", "running"),
             status="running",
         )
         if not started:
@@ -841,7 +857,7 @@ class AgentEngine:
                         tc_tool_name = tc.tool_name
                         held = False
                         try:
-                            if handler.annotations.estimated_credits > 0:
+                            if not self.settings.commercial and handler.annotations.estimated_credits > 0:
                                 await BillingService.hold(
                                     db,
                                     user_id=run.user_id,
@@ -999,7 +1015,7 @@ class AgentEngine:
                             if handler.annotations.is_external_context:
                                 run.memory_polluted = True
                             tc.status = "failed"
-                            tc.result_summary = f"工具执行异常: {exc}"
+                            tc.result_summary = "工具调用失败，请检查授权与配置" if self.settings.commercial else f"工具执行异常: {exc}"
                             await self._emit(
                                 db,
                                 run,
@@ -1065,7 +1081,12 @@ class AgentEngine:
                 )
 
             try:
-                resp = await self.llm.sample(
+                async def sample(**arguments):
+                    if self.settings.commercial:
+                        return await metering.sample(db, self.settings, run, outbound_guard, **arguments)
+                    return await self.llm.sample(**arguments)
+
+                resp = await sample(
                     messages=messages,
                     tools=tools_schema,
                     model_preference=run.model_preference,
@@ -1078,7 +1099,8 @@ class AgentEngine:
             except Exception as exc:  # noqa: BLE001
                 if await self._is_cancelled(db, run, cancel_event):
                     return await self._finalize_cancelled(db, run, {"step": step_idx, "after_sampling": True})
-                return await self._finalize_failed(db, run, f"模型调用失败: {exc}")
+                error = "调用失败，请检查服务配置" if self.settings.commercial else f"模型调用失败: {exc}"
+                return await self._finalize_failed(db, run, error)
 
             # Re-check cancellation immediately after LLM sampling returns
             if await self._is_cancelled(db, run, cancel_event):
@@ -1289,7 +1311,7 @@ class AgentEngine:
                     )
                 except Exception as exc:  # noqa: BLE001
                     ok = False
-                    out = f"工具执行异常: {exc}"
+                    out = "工具不可用，请检查配置、密钥和余额" if self.settings.commercial else f"工具执行异常: {exc}"
                     created_vid = None
                     is_ext = h.annotations.is_external_context
 
@@ -1463,7 +1485,7 @@ class AgentEngine:
                         "approval_type": "tool_call",
                         "tool_call_id": primary_rec.id,
                         "tool_name": primary_rec.tool_name,
-                        "estimated_credits": appr.estimated_credits,
+                        "estimated_credits": float(appr.estimated_credits),
                         "receiver": appr.receiver,
                         "requires_vision": effective_vision,
                         "has_private_data": run_has_private_data,

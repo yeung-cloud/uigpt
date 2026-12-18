@@ -1,3 +1,4 @@
+import { approvalCost, ResourceRate, RunUsage, SourcePicker, useTaskRestriction } from '../commerce/Services';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ZoomIn,
@@ -98,6 +99,9 @@ export const ImageStudioWorkspace: React.FC = () => {
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
   const imageAssets = assets.filter((a) => a.kind === 'image');
 
+  const restriction = useTaskRestriction('image');
+  const scultaRestriction = useTaskRestriction('sculta');
+  const [requestingImage, setRequestingImage] = useState(false);
   const studioRunning =
     imageStudioRun?.status === 'queued' || imageStudioRun?.status === 'running';
   const studioPendingApproval = imageStudioRun?.approvals.find((a) => a.status === 'pending');
@@ -159,8 +163,13 @@ export const ImageStudioWorkspace: React.FC = () => {
   };
 
   const submitGenerate = async () => {
-    if (!prompt.trim() || studioRunning) return;
-    await startImageGenerationInStudio(prompt, referenceVersionId || null);
+    if (!prompt.trim() || studioRunning || requestingImage || studioPendingApproval || restriction) return;
+    setRequestingImage(true);
+    try {
+      await startImageGenerationInStudio(prompt, referenceVersionId || null);
+    } finally {
+      setRequestingImage(false);
+    }
   };
 
   const handleGenerate = async (e: React.FormEvent) => {
@@ -173,10 +182,10 @@ export const ImageStudioWorkspace: React.FC = () => {
     : [];
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg-app)]">
+    <div className="image-studio">
       {/* 顶部工具栏 */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <header className="page-bar">
+        <div className="studio-actions">
           <h1 className="text-base font-semibold text-[var(--text-primary)]">图片工作台</h1>
 
           <select
@@ -247,21 +256,23 @@ export const ImageStudioWorkspace: React.FC = () => {
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
+            aria-label="上传图片"
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle)]"
           >
-            <Upload className="h-4 w-4" /> 上传图片
+            <Upload className="h-4 w-4" /> <span>上传图片</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('space')}
+            aria-label="资料空间"
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-medium text-[var(--accent-text)] transition hover:bg-[var(--accent-soft)]"
           >
-            <FolderKanban className="h-4 w-4" /> 资料空间
+            <FolderKanban className="h-4 w-4" /> <span>资料空间</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="canvas-zoom">
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(2))))}
@@ -295,239 +306,9 @@ export const ImageStudioWorkspace: React.FC = () => {
         </div>
       </header>
 
-      {/* 宽敞的直接描述生图与参考图控制区 */}
-      <section className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3.5 sm:px-6">
-        <form
-          onSubmit={handleGenerate}
-          className="rounded-[14px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5 shadow-[var(--shadow-composer)] transition focus-within:border-[var(--accent)]"
-        >
-          <div className="flex items-start gap-2.5">
-            <Sparkles className="mt-1 h-[18px] w-[18px] shrink-0 text-[var(--accent)]" />
-            <textarea
-              rows={2}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void submitGenerate();
-                }
-              }}
-              placeholder="描述想要生成的画面…"
-              className="min-h-[52px] w-full min-w-0 flex-1 resize-none bg-transparent text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-            />
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <select
-                aria-label="选择参考图"
-                value={referenceVersionId}
-                onChange={(e) => setReferenceVersionId(e.target.value)}
-                className="h-9 w-full min-w-0 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-[13px] text-[var(--text-primary)] sm:w-auto sm:max-w-[220px]"
-              >
-                <option value="">不选参考图</option>
-                {imageAssets.map((img) =>
-                  img.selected_version_id ? (
-                    <option key={img.id} value={img.selected_version_id}>
-                      参考：{img.name}
-                    </option>
-                  ) : null
-                )}
-              </select>
-
-              <input
-                ref={refFileInput}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleUploadReference}
-              />
-              <button
-                type="button"
-                onClick={() => refFileInput.current?.click()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-              >
-                <Upload className="h-4 w-4" /> 上传参考图
-              </button>
-            </div>
-
-            <button
-              type="submit"
-              disabled={studioRunning || !prompt.trim()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-5 text-[14px] font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
-            >
-              {studioRunning ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  生成中…
-                </>
-              ) : (
-                '生成图片'
-              )}
-            </button>
-          </div>
-        </form>
-
-        {/* 生图任务状态、授权确认与结果放回画布 */}
-        {imageStudioRun && (
-          <div className="mt-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-3 text-[13px]">
-                <span className="font-semibold text-[var(--text-primary)]">图片生成进度</span>
-                {studioSteps.map((st) => (
-                  <span
-                    key={st.id}
-                    className="inline-flex items-center gap-1 text-[var(--text-secondary)]"
-                  >
-                    {st.status === 'running' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    )}
-                    {st.label}
-                  </span>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {studioRunning && (
-                  <button
-                    type="button"
-                    onClick={() => void stopImageStudioRun()}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--danger)]/40 bg-[var(--bg-surface)] px-3 text-[13px] font-medium text-[var(--danger)] transition hover:bg-[var(--danger-soft)]"
-                  >
-                    <Square className="h-3.5 w-3.5 fill-current" /> 停止
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    void selectConversation(imageStudioRun.conversation_id);
-                    setActiveTab('chat');
-                  }}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                >
-                  <MessageSquare className="h-3.5 w-3.5" /> 在对话中查看
-                </button>
-                <button
-                  type="button"
-                  onClick={clearImageStudioRun}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                  aria-label="收起生成状态"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            {studioPendingApproval && (
-              <div className="mt-3 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3.5 text-[13px]">
-                <div className="flex items-start gap-2.5">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                      {studioPendingApproval.approval_type === 'private_data_outbound'
-                        ? '需要确认是否使用您的参考图片'
-                        : '需要您的授权确认后继续生图'}
-                    </div>
-                    <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
-                      {studioPendingApproval.reason}（服务方：{studioPendingApproval.receiver}，预计消耗{' '}
-                      {studioPendingApproval.estimated_credits} 积分）
-                    </p>
-                    {studioPendingApproval.approval_type === 'private_data_outbound' && (
-                      <label className="mt-2 flex items-center gap-2 text-[13px] text-[var(--text-secondary)]">
-                        <input
-                          type="checkbox"
-                          checked={approveConv}
-                          onChange={(e) => setApproveConv(e.target.checked)}
-                        />
-                        <span>本次对话允许继续使用参考图片</span>
-                      </label>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void decideImageStudioApproval(
-                            studioPendingApproval.id,
-                            'approved',
-                            approveConv
-                          )
-                        }
-                        className="inline-flex h-9 items-center rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-medium text-white transition hover:bg-[var(--accent-hover)]"
-                      >
-                        同意并继续
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void decideImageStudioApproval(studioPendingApproval.id, 'rejected', false)
-                        }
-                        className="inline-flex h-9 items-center rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)]"
-                      >
-                        拒绝
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {imageStudioRun.status === 'failed' && imageStudioRun.error_message && (
-              <div className="mt-2.5 text-[13px] text-[var(--danger)]">
-                {imageStudioRun.error_message}
-              </div>
-            )}
-
-            {imageStudioResultVersionIds.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-3 border-t border-[var(--border-subtle)] pt-3">
-                {imageStudioResultVersionIds.map((vid) => {
-                  const matched = assets.find((a) => a.selected_version_id === vid);
-                  return (
-                    <div
-                      key={vid}
-                      className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5"
-                    >
-                      <AssetPreview
-                        versionId={vid}
-                        mimeType={matched?.mime_type ?? 'image/png'}
-                        name={matched?.name ?? '生成图片'}
-                        className="h-16 w-16 shrink-0"
-                      />
-                      <div className="min-w-0 space-y-2">
-                        <div className="max-w-[160px] truncate text-[14px] font-medium text-[var(--text-primary)]">
-                          {matched?.name ?? '新生成图片'}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {matched && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void addAssetToActiveCanvas(matched.id, vid, matched.name)
-                              }
-                              className="inline-flex h-9 items-center rounded-[10px] bg-[var(--accent)] px-3 text-[13px] font-medium text-white transition hover:bg-[var(--accent-hover)]"
-                            >
-                              放入当前画布
-                            </button>
-                          )}
-                          <DownloadAssetButton
-                            versionId={vid}
-                            filename={matched?.name ?? 'generated.png'}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
       {/* 主体：无限画布 + 选中时才显示的非浮层属性区 */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="canvas-layout">
+        <div className="canvas-stage canvas-grid">
           <div
             onMouseDown={(e) => {
               if (e.target !== e.currentTarget) return;
@@ -564,10 +345,10 @@ export const ImageStudioWorkspace: React.FC = () => {
               }
               panDrag.current.active = false;
             }}
-            className="canvas-grid relative min-h-[300px] flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
+            className="canvas-viewport relative flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
           >
             {nodes.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center px-6 py-8 text-center">
+              <div className="canvas-empty">
                 {/* 蓝色叠图图形 */}
                 <svg
                   width="112"
@@ -614,9 +395,9 @@ export const ImageStudioWorkspace: React.FC = () => {
                   />
                 </svg>
 
-                <p className="text-base font-semibold text-[var(--text-primary)]">画布还是空的</p>
+                <p className="text-base font-semibold text-[var(--text-primary)]">开始创作</p>
                 <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                  在上方输入画面描述生成图片，或直接上传本地图片到当前画布。
+                  在下方描述画面，或从已有图片开始。
                 </p>
 
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
@@ -625,14 +406,14 @@ export const ImageStudioWorkspace: React.FC = () => {
                     onClick={() => fileRef.current?.click()}
                     className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--accent)] px-5 text-[14px] font-medium text-white transition hover:bg-[var(--accent-hover)]"
                   >
-                    <Upload className="h-4 w-4" /> 上传图片到画布
+                    <Upload className="h-4 w-4" /> 上传图片
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('space')}
                     className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-[14px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle)]"
                   >
-                    <FolderKanban className="h-4 w-4" /> 前往资料空间
+                    <FolderKanban className="h-4 w-4" /> 资料空间
                   </button>
                 </div>
               </div>
@@ -708,8 +489,240 @@ export const ImageStudioWorkspace: React.FC = () => {
             )}
           </div>
 
+          <section className="image-dock" aria-label="图片创作">
+            <form
+              onSubmit={handleGenerate}
+              className="image-prompt"
+            >
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="mt-1 h-[18px] w-[18px] shrink-0 text-[var(--accent)]" />
+                <textarea
+                  rows={2}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitGenerate();
+                    }
+                  }}
+                  aria-label="画面描述"
+                  placeholder="描述想要生成的画面…"
+                  className="min-h-[40px] w-full min-w-0 flex-1 resize-none bg-transparent text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                />
+              </div>
+
+              {restriction ? <p className="text-xs text-[var(--warning)]">{restriction}</p> : <ResourceRate tool="image" />}
+              <div className="prompt-tools">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <SourcePicker />
+                  <select
+                    aria-label="选择参考图"
+                    value={referenceVersionId}
+                    onChange={(e) => setReferenceVersionId(e.target.value)}
+                    className="h-9 w-full min-w-0 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-[13px] text-[var(--text-primary)] sm:w-auto sm:max-w-[220px]"
+                  >
+                    <option value="">不选参考图</option>
+                    {imageAssets.map((img) =>
+                      img.selected_version_id ? (
+                        <option key={img.id} value={img.selected_version_id}>
+                          参考：{img.name}
+                        </option>
+                      ) : null
+                    )}
+                  </select>
+
+                  <input
+                    ref={refFileInput}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleUploadReference}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => refFileInput.current?.click()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  >
+                    <Upload className="h-4 w-4" /> 上传参考图
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={studioRunning || !!studioPendingApproval || !!restriction || requestingImage || !prompt.trim()}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-5 text-[14px] font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
+                >
+                  {studioRunning ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      生成中…
+                    </>
+                  ) : (
+                    '生成图片'
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* 生图任务状态、授权确认与结果放回画布 */}
+            {imageStudioRun && (
+              <div className="generation-status">
+                <RunUsage run={imageStudioRun} />
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-3 text-[13px]">
+                    <span className="font-semibold text-[var(--text-primary)]">图片生成进度</span>
+                    {studioSteps.map((st) => (
+                      <span
+                        key={st.id}
+                        className="inline-flex items-center gap-1 text-[var(--text-secondary)]"
+                      >
+                        {st.status === 'running' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        )}
+                        {st.label}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {studioRunning && (
+                      <button
+                        type="button"
+                        onClick={() => void stopImageStudioRun()}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--danger)]/40 bg-[var(--bg-surface)] px-3 text-[13px] font-medium text-[var(--danger)] transition hover:bg-[var(--danger-soft)]"
+                      >
+                        <Square className="h-3.5 w-3.5 fill-current" /> 停止
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void selectConversation(imageStudioRun.conversation_id);
+                        setActiveTab('chat');
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> 在对话中查看
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearImageStudioRun}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      aria-label="收起生成状态"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {studioPendingApproval && (
+                  <div className="mt-3 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3.5 text-[13px]">
+                    <div className="flex items-start gap-2.5">
+                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                          {studioPendingApproval.approval_type === 'private_data_outbound'
+                            ? '需要确认是否使用您的参考图片'
+                            : '需要您的授权确认后继续生图'}
+                        </div>
+                        <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                          {studioPendingApproval.reason}（服务方：{studioPendingApproval.receiver}，{approvalCost(studioPendingApproval, imageStudioRun.source)}）
+                        </p>
+                        {studioPendingApproval.approval_type === 'private_data_outbound' && (
+                          <label className="mt-2 flex items-center gap-2 text-[13px] text-[var(--text-secondary)]">
+                            <input
+                              type="checkbox"
+                              checked={approveConv}
+                              onChange={(e) => setApproveConv(e.target.checked)}
+                            />
+                            <span>本次对话允许继续使用参考图片</span>
+                          </label>
+                        )}
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void decideImageStudioApproval(
+                                studioPendingApproval.id,
+                                'approved',
+                                approveConv
+                              )
+                            }
+                            className="inline-flex h-9 items-center rounded-[10px] bg-[var(--accent)] px-4 text-[13px] font-medium text-white transition hover:bg-[var(--accent-hover)]"
+                          >
+                            同意并继续
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void decideImageStudioApproval(studioPendingApproval.id, 'rejected', false)
+                            }
+                            className="inline-flex h-9 items-center rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-[13px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)]"
+                          >
+                            拒绝
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {imageStudioRun.status === 'failed' && imageStudioRun.error_message && (
+                  <div className="mt-2.5 text-[13px] text-[var(--danger)]">
+                    {imageStudioRun.error_message}
+                  </div>
+                )}
+
+                {imageStudioResultVersionIds.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-3 border-t border-[var(--border-subtle)] pt-3">
+                    {imageStudioResultVersionIds.map((vid) => {
+                      const matched = assets.find((a) => a.selected_version_id === vid);
+                      return (
+                        <div
+                          key={vid}
+                          className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5"
+                        >
+                          <AssetPreview
+                            versionId={vid}
+                            mimeType={matched?.mime_type ?? 'image/png'}
+                            name={matched?.name ?? '生成图片'}
+                            className="h-16 w-16 shrink-0"
+                          />
+                          <div className="min-w-0 space-y-2">
+                            <div className="max-w-[160px] truncate text-[14px] font-medium text-[var(--text-primary)]">
+                              {matched?.name ?? '新生成图片'}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {matched && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void addAssetToActiveCanvas(matched.id, vid, matched.name)
+                                  }
+                                  className="inline-flex h-9 items-center rounded-[10px] bg-[var(--accent)] px-3 text-[13px] font-medium text-white transition hover:bg-[var(--accent-hover)]"
+                                >
+                                  放入当前画布
+                                </button>
+                              )}
+                              <DownloadAssetButton
+                                versionId={vid}
+                                filename={matched?.name ?? 'generated.png'}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
           {/* 页内 3D 参数化建模入口（默认折叠，非抽屉） */}
-          <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 sm:px-6">
+          <div className="modeling-panel">
             <button
               type="button"
               onClick={() => setShow3DAdvanced((v) => !v)}
@@ -730,6 +743,7 @@ export const ImageStudioWorkspace: React.FC = () => {
             {show3DAdvanced && (
               <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pb-1 pt-3">
                 <p className="rounded-xl bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                  <ResourceRate tool="sculta" />{' '}
                   当前仅支持通过参数化脚本生成 3D 模型（.glb）；图片直接转 3D 功能尚未接入。
                 </p>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-[220px_1fr]">
@@ -748,7 +762,7 @@ export const ImageStudioWorkspace: React.FC = () => {
                     />
                     <button
                       type="button"
-                      disabled={scultaBusy}
+                      disabled={scultaBusy || !!scultaRestriction}
                       onClick={async () => {
                         setScultaBusy(true);
                         try {
@@ -772,7 +786,7 @@ export const ImageStudioWorkspace: React.FC = () => {
         {selectedNode && (
           <aside
             aria-label="节点属性"
-            className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 lg:w-80 lg:border-l lg:border-t-0"
+            className="inspector"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">

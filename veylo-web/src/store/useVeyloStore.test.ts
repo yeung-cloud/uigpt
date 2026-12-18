@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { veyloApi } from '../lib/apiClient';
 import { useVeyloStore } from './useVeyloStore';
 
 describe('Veylo 前端真实 API 联调 Store 测试', () => {
+  afterEach(() => {
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
   beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network request'); }));
     vi.restoreAllMocks();
     try {
       globalThis.localStorage?.clear?.();
@@ -116,6 +121,7 @@ describe('Veylo 前端真实 API 联调 Store 测试', () => {
   });
 
   it('decideApproval 真实调用后端审批接口并更新余额与状态', async () => {
+    vi.spyOn(veyloApi, 'listConversations').mockResolvedValue([]);
     const decideSpy = vi.spyOn(veyloApi, 'decideApproval').mockResolvedValue({
       id: 'run_2',
       conversation_id: 'conv_1',

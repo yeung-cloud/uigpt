@@ -7,10 +7,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from veylo.core import sandbox
 from veylo.core.security import get_current_user
 from veylo.domain.assets import AssetAccessDeniedError, AssetService
+from veylo.domain.commerce import snapshot
 from veylo.domain.database import get_db
 from veylo.domain.mcp_registry import McpAccessDeniedError, McpRegistryService, McpRevokedError
+from veylo.domain.metering import media
 from veylo.domain.models import (
     CanvasEdge,
     CanvasNode,
@@ -99,6 +102,8 @@ class UpdateMcpPolicyReq(BaseModel):
 def create_studio_router(asset_service: AssetService) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["studio-mcp"])
     studio = StudioService(asset_service)
+    cfg = asset_service.cfg
+    public = bool(cfg and cfg.commercial)
 
     # ---- Image Infinite Canvas ----
 
@@ -431,6 +436,12 @@ def create_studio_router(asset_service: AssetService) -> APIRouter:
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> dict[str, Any]:
+        if public:
+            plan = await snapshot(db, cfg)
+            if len(req.media_base64) > ((plan["max_upload_mb"] * 1048576 + 2) // 3) * 4:
+                raise HTTPException(413, "分镜素材超过上传限制")
+            if "video" not in plan["tools"] or "video" not in plan["prices"]:
+                raise HTTPException(403, "视频工具未开放")
         try:
             raw = base64.b64decode(req.media_base64)
         except Exception as exc:  # noqa: BLE001
@@ -445,7 +456,7 @@ def create_studio_router(asset_service: AssetService) -> APIRouter:
                 request_seq=req.request_seq,
                 callback_idempotency_key=req.callback_idempotency_key,
                 media_bytes=raw,
-                credit_cost=30,
+                credit_cost=0 if public else 30,
                 source_note=req.source_note,
             )
             await db.commit()
@@ -518,38 +529,39 @@ def create_studio_router(asset_service: AssetService) -> APIRouter:
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> dict[str, Any]:
-        try:
-            res = await asyncio.to_thread(
-                run_real_sculta_eval,
-                script=req.script,
-                unit=req.unit,
-            )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        async with media(db, cfg, user.id, "sculta", 1):
+            try:
+                res = await asyncio.to_thread(
+                    run_real_sculta_eval,
+                    script=req.script,
+                    unit=req.unit, sandbox=public,
+                )
+            except RuntimeError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        asset, ver = await asset_service.create_asset(
-            db,
-            user_id=user.id,
-            name=f"{req.name}.glb",
-            kind="model3d",
-            mime_type="model/gltf-binary",
-            data=res.glb_bytes,
-            source=f"tool:{res.engine_used}",
-            summary=res.stdout_summary[:240] or "Sculta 真实引擎严格水密三维导出",
-        )
-        preview_ver_id: str | None = None
-        if res.preview_png_bytes:
-            _pa, pver = await asset_service.create_asset(
+            asset, ver = await asset_service.create_asset(
                 db,
                 user_id=user.id,
-                name=f"{req.name}_preview.png",
-                kind="image",
-                mime_type="image/png",
-                data=res.preview_png_bytes,
-                source=f"tool:{res.engine_used}:render",
-                summary="Sculta 引擎实时渲染预览图",
+                name=f"{req.name}.glb",
+                kind="model3d",
+                mime_type="model/gltf-binary",
+                data=res.glb_bytes,
+                source=f"tool:{res.engine_used}",
+                summary=res.stdout_summary[:240] or "Sculta 真实引擎严格水密三维导出",
             )
-            preview_ver_id = pver.id
+            preview_ver_id: str | None = None
+            if res.preview_png_bytes:
+                _pa, pver = await asset_service.create_asset(
+                    db,
+                    user_id=user.id,
+                    name=f"{req.name}_preview.png",
+                    kind="image",
+                    mime_type="image/png",
+                    data=res.preview_png_bytes,
+                    source=f"tool:{res.engine_used}:render",
+                    summary="Sculta 引擎实时渲染预览图",
+                )
+                preview_ver_id = pver.id
 
         await db.commit()
         return {
@@ -568,7 +580,13 @@ def create_studio_router(asset_service: AssetService) -> APIRouter:
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> list[dict[str, Any]]:
-        rows = await McpRegistryService.list_servers(db, user_id=user.id)
+        if public:
+            plan = await snapshot(db, cfg)
+            rows = await McpRegistryService.ensure_builtins(db, user_id=user.id)
+            rows = [r for r in rows if (tool := "video" if r.name == "HyperFrames Studio" else "sculta")
+                    in plan["tools"] and tool in plan["prices"] and sandbox.available(tool)]
+        else:
+            rows = await McpRegistryService.list_servers(db, user_id=user.id)
         await db.commit()
         return [
             {

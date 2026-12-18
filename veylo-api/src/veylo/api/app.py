@@ -5,28 +5,28 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select, update, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from veylo.agent.loop import AgentEngine
 from veylo.agent.memory_pipeline import redact_secrets
 from veylo.agent.runner import RunEventBroker
 from veylo.api.automation_routes import create_automation_router
+from veylo.api.identity import identity_router
+from veylo.api.operations import operations_router
 from veylo.api.studio_routes import create_studio_router
 from veylo.core.config import Settings, get_settings
-from veylo.core.security import (
-    create_access_token,
-    get_current_user,
-    hash_password,
-    verify_password,
-)
+from veylo.core.production import production_store
+from veylo.core.security import get_current_user
 from veylo.core.storage import LocalObjectStorage, ObjectStorage
 from veylo.domain.assets import AssetAccessDeniedError, AssetService
 from veylo.domain.automations import AutomationScheduler, AutomationService
-from veylo.domain.billing import BillingService
+from veylo.domain.commerce import snapshot
 from veylo.domain.database import create_all_tables, get_db, get_session_factory, init_engine
 from veylo.domain.models import (
     AgentRun,
@@ -40,9 +40,12 @@ from veylo.domain.models import (
     ToolCallRecord,
     User,
     UserMemory,
+    Usage,
 )
+from veylo.domain.recovery import close_run
+from veylo.domain.schema import check_version
 from veylo.mcp.client_adapter import load_user_mcp_handlers
-from veylo.providers.llm import LLMProvider, MODEL_CATALOG, OpenAICompatibleGateway
+from veylo.providers.llm import ModelUnavailableError, LLMProvider, MODEL_CATALOG, OpenAICompatibleGateway
 from veylo.tools.base import ToolRouter
 from veylo.tools.builtin import (
     ChartGenerateTool,
@@ -56,18 +59,8 @@ from veylo.tools.builtin import (
 
 # ---- Pydantic Schemas ----
 
-class RegisterReq(BaseModel):
-    username: str = Field(min_length=2, max_length=64)
-    email: str = Field(min_length=3, max_length=128)
-    password: str = Field(min_length=6, max_length=72)
-
-
-class LoginReq(BaseModel):
-    username: str
-    password: str
-
-
 class CreateRunReq(BaseModel):
+    source: Literal["personal", "platform"] | None = None
     goal: str = Field(min_length=1)
     conversation_id: str | None = None
     model_preference: str = "auto"
@@ -105,8 +98,9 @@ def build_default_router(settings: Settings) -> ToolRouter:
     router.register(MathComputeTool())
     router.register(ChartGenerateTool())
     router.register(DocumentGenerateTool())
-    router.register(WebSearchTool(settings))
-    router.register(RealImageGenerateTool(settings))
+    if not settings.commercial:
+        router.register(WebSearchTool(settings))
+        router.register(RealImageGenerateTool(settings))
     return router
 
 
@@ -122,8 +116,18 @@ def create_app(
         cfg.jwt_secret.startswith("dev-insecure") or len(cfg.jwt_secret) < 32
     ):
         raise RuntimeError("非开发环境禁止使用默认或过短的 VEYLO_JWT_SECRET（须 >= 32 字符）")
-    obj_storage = storage or LocalObjectStorage(cfg.storage_local_dir)
-    asset_service = AssetService(obj_storage)
+    if cfg.env != "development":
+        obj_storage = production_store(cfg)
+    else:
+        obj_storage = storage or LocalObjectStorage(cfg.storage_local_dir)
+    historical = {}
+    if cfg.env != "development" and cfg.historical_local_dir:
+        from pathlib import Path
+        legacy = Path(cfg.historical_local_dir)
+        if not legacy.is_absolute() or not legacy.is_dir():
+            raise RuntimeError("历史只读目录未挂载")
+        historical["local"] = LocalObjectStorage(legacy)
+    asset_service = AssetService(obj_storage, cfg, historical=historical)
     llm = llm_provider or OpenAICompatibleGateway(cfg)
     router = build_default_router(cfg)
     broker = RunEventBroker()
@@ -136,22 +140,28 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         db_engine = init_engine(cfg.database_url)
-        await create_all_tables(db_engine)
-        # Safe startup recovery: mark orphaned running runs from prior crash/restart
-        async with get_session_factory()() as db:
-            await db.execute(
-                update(AgentRun)
-                .where(AgentRun.status == "running")
-                .values(status="failed", error_message="服务重启导致任务中断，请重新发起或核对结果。")
-            )
-            await db.commit()
-        if enable_automation_scheduler:
-            automation_scheduler.start()
+        lock = None
+        started = False
         try:
+            if cfg.env == "development":
+                await create_all_tables(db_engine)
+            else:
+                await check_version(db_engine)
+                if enable_automation_scheduler:
+                    lock = await db_engine.connect()
+                    if not await lock.scalar(text("SELECT pg_try_advisory_lock(2026121801)")):
+                        raise RuntimeError("该数据库已有调度实例")
+                    await lock.commit()
+            if enable_automation_scheduler:
+                automation_scheduler.start()
+                started = True
             yield
         finally:
-            if enable_automation_scheduler:
+            if started:
                 await automation_scheduler.stop()
+            if lock:
+                await lock.close()
+            await db_engine.dispose()
 
     app = FastAPI(
         title="Veylo API",
@@ -161,7 +171,7 @@ def create_app(
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
+        allow_origins=[] if cfg.env != "development" else [
             "http://localhost:5175",
             "http://127.0.0.1:5175",
             "http://localhost:4175",
@@ -172,14 +182,55 @@ def create_app(
         allow_headers=["*"],
     )
 
+    app.state.settings = cfg
+    app.include_router(identity_router(cfg))
+    if cfg.commercial:
+        app.include_router(operations_router(cfg))
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        return JSONResponse({"detail": "请求参数不合法，请检查输入"}, status_code=422)
+
+    @app.exception_handler(ModelUnavailableError)
+    async def unavailable(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @app.exception_handler(IntegrityError)
+    async def duplicate(request, error):
+        return JSONResponse({"detail": "记录已存在或请求冲突"}, status_code=409)
+
     app.state.agent_engine = engine
     app.state.asset_service = asset_service
     app.state.tool_router = router
     app.state.event_broker = broker
     app.state.automation_scheduler = automation_scheduler
     app.state.automation_scheduler_enabled = enable_automation_scheduler
-    app.include_router(create_studio_router(asset_service))
+    studio_router = create_studio_router(asset_service)
+    if cfg.commercial:
+        @app.post("/api/v1/mcp/servers")
+        async def block_custom():
+            raise HTTPException(403, "公开模式仅允许平台工具")
+
+        studio_router.routes[:] = [route for route in studio_router.routes
+                                   if "/mcp/" not in route.path or "GET" in route.methods]
+    app.include_router(studio_router)
     app.include_router(create_automation_router(asset_service, engine))
+
+    async def execute(db, run, **kwargs):
+        if not cfg.commercial:
+            return await engine.execute_run(db, run, **kwargs)
+        uid, rid = run.user_id, run.id
+        try:
+            return await engine.execute_run(db, run, **kwargs)
+        except (Exception, asyncio.CancelledError) as exc:
+            await db.rollback()
+            await close_run(db, uid, rid, "任务中断，请核对资料和用量")
+            await db.commit()
+            await broker.notify(rid)
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            await db.refresh(run)
+            return run
 
     async def _run_in_background(
         run_id: str,
@@ -196,12 +247,12 @@ def create_app(
     ) -> None:
         factory = get_session_factory()
         async with factory() as bg_db:
-            res = await bg_db.execute(select(AgentRun).where(AgentRun.id == run_id))
+            res = await bg_db.execute(select(AgentRun).where(AgentRun.id == run_id, AgentRun.user_id == user_id))
             bg_run = res.scalar_one_or_none()
             if bg_run is None:
                 return
-            extra_handlers = await load_user_mcp_handlers(bg_db, user_id=user_id)
-            await engine.execute_run(
+            extra_handlers = [] if cfg.commercial else await load_user_mcp_handlers(bg_db, user_id=user_id)
+            await execute(
                 bg_db,
                 bg_run,
                 attached_version_ids=attached_version_ids,
@@ -228,7 +279,6 @@ def create_app(
             "storage_provider": obj_storage.provider_name,
         }
 
-    @app.get("/api/v1/models")
     async def list_models() -> list[dict[str, Any]]:
         has_any = bool(cfg.openai_api_key or cfg.dashscope_api_key or cfg.apiyi_api_key)
         items: list[dict[str, Any]] = [
@@ -259,75 +309,8 @@ def create_app(
             )
         return items
 
-    # ---- Auth ----
-
-    @app.post("/api/v1/auth/register")
-    async def register(req: RegisterReq, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-        exists_res = await db.execute(
-            select(User).where((User.username == req.username) | (User.email == req.email))
-        )
-        if exists_res.scalar_one_or_none() is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="用户名或邮箱已存在")
-
-        user = User(
-            username=req.username,
-            email=req.email,
-            password_hash=hash_password(req.password),
-        )
-        db.add(user)
-        await db.flush()
-        acct = await BillingService.get_or_create_account(
-            db, user.id, initial_credits=cfg.initial_credits
-        )
-        await db.commit()
-        token = create_access_token(user.id, user.username)
-        return {
-            "access_token": token,
-            "token_type": "bearer",
-            "user": {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-                "credits": acct.balance,
-                "memory_enabled": user.memory_enabled,
-            },
-        }
-
-    @app.post("/api/v1/auth/login")
-    async def login(req: LoginReq, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-        res = await db.execute(select(User).where(User.username == req.username))
-        user = res.scalar_one_or_none()
-        if user is None or not verify_password(req.password, user.password_hash):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
-        acct = await BillingService.get_or_create_account(db, user.id, initial_credits=cfg.initial_credits)
-        await db.commit()
-        token = create_access_token(user.id, user.username)
-        return {
-            "access_token": token,
-            "token_type": "bearer",
-            "user": {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-                "credits": acct.balance,
-                "memory_enabled": user.memory_enabled,
-            },
-        }
-
-    @app.get("/api/v1/me")
-    async def get_me(
-        user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_db),
-    ) -> dict[str, Any]:
-        acct = await BillingService.get_or_create_account(db, user.id)
-        return {
-            "id": user.id,
-            "username": user.username,
-            "email": user.email,
-            "credits": acct.balance,
-            "held_credits": acct.held,
-            "memory_enabled": user.memory_enabled,
-        }
+    if not cfg.commercial:
+        app.get("/api/v1/models")(list_models)
 
     @app.patch("/api/v1/me/memory-toggle")
     async def toggle_memory(
@@ -488,7 +471,13 @@ def create_app(
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> dict[str, Any]:
-        raw = await file.read()
+        if cfg.commercial:
+            limit = (await snapshot(db, cfg))["max_upload_mb"] * 1048576
+            raw = await file.read(limit + 1)
+            if len(raw) > limit:
+                raise HTTPException(413, "文件过大")
+        else:
+            raw = await file.read()
         asset, ver = await asset_service.create_asset(
             db,
             user_id=user.id,
@@ -589,6 +578,11 @@ def create_app(
         )
         return {
             "id": run.id,
+            "source": run.source,
+            "usage": [dict(model=u.model, source=u.source, state=u.state, amount=float(u.amount),
+                           input_tokens=u.input_tokens, output_tokens=u.output_tokens)
+                      for u in await db.scalars(select(Usage).where(Usage.run_id == run.id,
+                          Usage.user_id == run.user_id).order_by(Usage.created_at))],
             "conversation_id": run.conversation_id,
             "goal": run.goal,
             "model_preference": run.model_preference,
@@ -626,7 +620,7 @@ def create_app(
                     "tool_call_id": a.tool_call_id,
                     "tool_name": a.tool_name,
                     "receiver": a.receiver,
-                    "estimated_credits": a.estimated_credits,
+                    "estimated_credits": float(a.estimated_credits),
                     "involved_assets": a.involved_assets,
                     "status": a.status,
                     "reason": a.reason,
@@ -641,11 +635,22 @@ def create_app(
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> dict[str, Any]:
-        for vid in req.attached_version_ids:
-            try:
-                await asset_service.get_version_bytes(db, user_id=user.id, version_id=vid)
-            except AssetAccessDeniedError as exc:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        ids = req.attached_version_ids
+        if cfg.commercial and ids:
+            if len(ids) > 12 or len(set(ids)) != len(ids):
+                raise HTTPException(422, "每次最多附加 12 个不同的文件版本")
+            sizes = list(await db.scalars(select(AssetVersion.size_bytes).where(
+                AssetVersion.id.in_(ids), AssetVersion.user_id == user.id)))
+            if len(sizes) != len(ids):
+                raise HTTPException(403, "附件不存在或无权访问")
+            if sum(sizes) > 32 * 1048576:
+                raise HTTPException(413, "附件总量不得超过 32 MB")
+        else:
+            for vid in req.attached_version_ids:
+                try:
+                    await asset_service.get_version_bytes(db, user_id=user.id, version_id=vid)
+                except AssetAccessDeniedError as exc:
+                    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
         conv_id = req.conversation_id
         if conv_id:
@@ -664,6 +669,8 @@ def create_app(
             conversation_id=conv_id,
             user_id=user.id,
             goal=req.goal,
+            tariff=await snapshot(db, cfg) if cfg.commercial else {},
+            source=req.source or user.source,
             model_preference=req.model_preference,
             status="queued",
         )
@@ -682,8 +689,8 @@ def create_app(
             broker.register_task(run.id, task)
             return await _serialize_run(db, run)
 
-        extra_handlers = await load_user_mcp_handlers(db, user_id=user.id)
-        await engine.execute_run(
+        extra_handlers = [] if cfg.commercial else await load_user_mcp_handlers(db, user_id=user.id)
+        await execute(
             db,
             run,
             attached_version_ids=req.attached_version_ids,
@@ -801,6 +808,8 @@ def create_app(
         if run is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="关联运行记录不存在或无权访问")
 
+        if cfg.commercial and (run.tariff or {}).get("automation_id"):
+            raise HTTPException(409, "定时任务禁止恢复交互式审批")
         now_utc = datetime.now(timezone.utc)
         appr_upd = await db.execute(
             update(ApprovalRequest)
@@ -818,7 +827,7 @@ def create_app(
         if appr.approval_type == "private_data_outbound" and req.decision == "rejected":
             run_values: dict[str, Any] = {
                 "status": "cancelled",
-                "error_message": "用户已拒绝将私有资料外发给外部模型，任务已终止且未产生扣费。",
+                "error_message": "已拒绝外发并停止后续调用，已发生的用量请查看明细。",
             }
         else:
             run_values = {"status": "queued"}
@@ -891,8 +900,8 @@ def create_app(
                 broker.register_task(run.id, task)
                 return await _serialize_run(db, run)
 
-            extra_handlers = await load_user_mcp_handlers(db, user_id=user.id)
-            await engine.execute_run(
+            extra_handlers = [] if cfg.commercial else await load_user_mcp_handlers(db, user_id=user.id)
+            await execute(
                 db,
                 run,
                 attached_version_ids=attached_ids,
@@ -931,8 +940,8 @@ def create_app(
             broker.register_task(run.id, task)
             return await _serialize_run(db, run)
 
-        extra_handlers = await load_user_mcp_handlers(db, user_id=user.id)
-        await engine.execute_run(
+        extra_handlers = [] if cfg.commercial else await load_user_mcp_handlers(db, user_id=user.id)
+        await execute(
             db,
             run,
             requires_vision=req_vision,
@@ -1023,7 +1032,8 @@ def create_app(
                 "id": item.id,
                 "idempotency_key": item.idempotency_key,
                 "action": item.action,
-                "amount": item.amount,
+                "amount": float(item.amount),
+                "created_at": item.created_at,
                 "state": item.state,
             }
             for item in res.scalars().all()

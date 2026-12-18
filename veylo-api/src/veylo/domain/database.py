@@ -22,7 +22,7 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 def init_engine(database_url: str | None = None) -> AsyncEngine:
     global _engine, _session_factory
     url = database_url or get_settings().database_url
-    _engine = create_async_engine(url, echo=False, future=True)
+    _engine = create_async_engine(url, hide_parameters=True, echo=False, future=True)
     _session_factory = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
     return _engine
 

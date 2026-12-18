@@ -20,9 +20,9 @@ class BillingService:
         acct = res.scalar_one_or_none()
         if acct is None:
             acct = CreditAccount(user_id=user_id, balance=initial_credits, held=0)
-            db.add(acct)
             try:
                 async with db.begin_nested():
+                    db.add(acct)
                     await db.flush()
             except IntegrityError:
                 res = await db.execute(select(CreditAccount).where(CreditAccount.user_id == user_id))
@@ -72,9 +72,9 @@ class BillingService:
             amount=amount,
             state="held",
         )
-        db.add(ledger)
         try:
             async with db.begin_nested():
+                db.add(ledger)
                 await db.flush()
         except IntegrityError:
             # Concurrent duplicate hold: undo our balance deduction and return existing ledger

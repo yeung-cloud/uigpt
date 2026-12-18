@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -20,6 +20,7 @@ from veylo.domain.models import AutomationRun, User
 
 
 class CreateAutomationReq(BaseModel):
+    source: Literal["platform", "personal"] | None = None
     name: str = Field(min_length=1, max_length=200)
     instruction: str = Field(min_length=1)
     cron_or_label: str = "0 9 * * 1"
@@ -51,7 +52,7 @@ def create_automation_router(asset_service: AssetService, agent_engine: AgentEng
         rows = await svc.list_schedules(db, user_id=user.id)
         return [
             {
-                "id": s.id,
+                "id": s.id, "source": s.source,
                 "name": s.name,
                 "instruction": s.instruction,
                 "cron_or_label": s.cron_or_label,
@@ -73,7 +74,7 @@ def create_automation_router(asset_service: AssetService, agent_engine: AgentEng
             sched = await svc.create_schedule(
                 db,
                 user_id=user.id,
-                name=req.name,
+                name=req.name, source=req.source or user.source,
                 instruction=req.instruction,
                 cron_or_label=req.cron_or_label,
                 timezone_name=req.timezone,
@@ -83,7 +84,7 @@ def create_automation_router(asset_service: AssetService, agent_engine: AgentEng
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         return {
-            "id": sched.id,
+            "id": sched.id, "source": sched.source,
             "name": sched.name,
             "instruction": sched.instruction,
             "cron_or_label": sched.cron_or_label,
@@ -106,7 +107,7 @@ def create_automation_router(asset_service: AssetService, agent_engine: AgentEng
             await db.commit()
         except AutomationAccessDeniedError as exc:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-        return {"id": sched.id, "enabled": sched.enabled}
+        return {"id": sched.id, "source": sched.source, "enabled": sched.enabled}
 
     @router.delete("/automations/{schedule_id}")
     async def delete_automation(

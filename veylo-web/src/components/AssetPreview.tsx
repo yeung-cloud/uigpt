@@ -104,8 +104,10 @@ export const DownloadAssetButton: React.FC<{
   label?: string;
 }> = ({ versionId, filename, label = '下载' }) => {
   const [downloading, setDownloading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const handleDownload = async () => {
     setDownloading(true);
+    setFailed(false);
     try {
       const blob = await veyloApi.downloadAssetBlob(versionId);
       const url = URL.createObjectURL(blob);
@@ -114,6 +116,8 @@ export const DownloadAssetButton: React.FC<{
       a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setFailed(true);
     } finally {
       setDownloading(false);
     }
@@ -126,7 +130,7 @@ export const DownloadAssetButton: React.FC<{
       className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-subtle)] disabled:opacity-50"
     >
       <Download className="h-[18px] w-[18px]" />
-      <span>{downloading ? '下载中…' : label}</span>
+      <span>{downloading ? '下载中…' : failed ? '下载失败，重试' : label}</span>
     </button>
   );
 };

@@ -45,28 +45,12 @@ export const SpaceWorkspace: React.FC = () => {
   const versions = selected ? assetVersionsByAssetId[selected.id] ?? [] : [];
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg-app)]">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
+    <div className="utility-page library">
+      <header className="page-bar">
         <div className="flex flex-wrap items-center gap-4">
           <h1 className="text-base font-semibold text-[var(--text-primary)]">
             资料空间 ({assets.length})
           </h1>
-          <div className="flex flex-wrap items-center gap-1">
-            {Object.entries(KIND_LABELS).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setFilterKind(k)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  filterKind === k
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
 
         <div>
@@ -98,17 +82,36 @@ export const SpaceWorkspace: React.FC = () => {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+      <div className="kind-filter">
+        {Object.entries(KIND_LABELS).map(([k, label]) => (
+          <button
+            key={k}
+            aria-pressed={filterKind === k}
+            type="button"
+            onClick={() => setFilterKind(k)}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              filterKind === k
+                ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="library-body">
         <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
           {filteredAssets.length === 0 ? (
-            <div className="py-16 text-left">
-              <p className="text-sm font-medium text-[var(--text-primary)]">当前分类下暂无资料</p>
+            <div className="empty-collection">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                {filterKind === 'all' ? '资料空间还是空的' : '这个分类还没有资料'}
+              </p>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                点击右上角「上传文件」，或在对话、图片、视频工作台生成的作品都会自动归档到这里。
+                上传的文件和对话、图片、视频工作台生成的作品会保存在这里。
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="asset-grid">
               {filteredAssets.map((asset) => {
                 const isSelected = selected?.id === asset.id;
                 return (
@@ -116,7 +119,8 @@ export const SpaceWorkspace: React.FC = () => {
                     key={asset.id}
                     type="button"
                     onClick={() => setSelectedId(asset.id)}
-                    className={`flex flex-col rounded-md border bg-[var(--bg-surface)] p-3 text-left transition ${
+                    aria-pressed={isSelected}
+                    className={`asset-tile ${
                       isSelected
                         ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
                         : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
@@ -126,7 +130,7 @@ export const SpaceWorkspace: React.FC = () => {
                       versionId={asset.selected_version_id}
                       mimeType={asset.mime_type}
                       name={asset.name}
-                      className="mb-3 h-36 w-full"
+                      className="asset-thumb"
                     />
                     <div className="w-full truncate text-sm font-medium text-[var(--text-primary)]">
                       {asset.name}
@@ -142,7 +146,7 @@ export const SpaceWorkspace: React.FC = () => {
         </div>
 
         {selected && (
-          <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-5 text-xs lg:w-80 lg:border-l lg:border-t-0">
+          <aside className="inspector" aria-label="资料详情">
             <div>
               <div className="text-[11px] font-medium text-[var(--text-muted)]">
                 {KIND_LABELS[selected.kind] ?? selected.kind}
@@ -200,7 +204,7 @@ export const SpaceWorkspace: React.FC = () => {
               <div className="mb-2.5 font-semibold text-[var(--text-secondary)]">
                 版本记录 ({versions.length})
               </div>
-              <div className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="item-list">
                 {versions.map((v) => (
                   <div key={v.id} className="p-3">
                     <div className="flex justify-between font-medium text-[var(--text-primary)]">

@@ -470,7 +470,7 @@ class WebSearchTool(ToolHandler):
 
     async def execute(self, ctx: ToolContext, arguments: dict[str, Any]) -> ToolResult:
         query = str(arguments["query"])
-        count = int(arguments.get("count", 5))
+        count = min(10, max(1, int(arguments.get("count", 5))))
         provider = self.settings.search_provider.lower()
 
         if provider == "bocha" and self.settings.bocha_api_key:
@@ -587,7 +587,7 @@ class RealImageGenerateTool(ToolHandler):
                 img_bytes: bytes | None = None
                 if first.get("b64_json"):
                     img_bytes = base64.b64decode(first["b64_json"])
-                elif first.get("url"):
+                elif first.get("url") and not self.settings.commercial:
                     dl = await client.get(first["url"])
                     dl.raise_for_status()
                     img_bytes = dl.content
@@ -605,13 +605,17 @@ class RealImageGenerateTool(ToolHandler):
                         ok=False,
                         output=f"上游返回内容未通过真实图像解码校验（{exc}），未归档且已释放积分预占。",
                     )
-        except httpx.TimeoutException:
+        except httpx.TransportError:
             return ToolResult(
                 ok=False,
                 output="图像生成上游请求超时，结果未知（pending_reconcile），请勿盲目重发，已暂停核对。",
                 data={"reconcile_required": True},
             )
         except Exception as exc:  # noqa: BLE001
+            if self.settings.commercial and isinstance(exc, httpx.HTTPStatusError):
+                raise
+            if self.settings.commercial:
+                return ToolResult(ok=False, output="图像生成请求失败，已释放积分预占。")
             return ToolResult(ok=False, output=f"图像生成调用失败: {exc}，已释放积分预占。")
 
         asset, ver = await ctx.asset_service.create_asset(

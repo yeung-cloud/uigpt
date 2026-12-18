@@ -44,6 +44,7 @@ class LLMResponse:
     model_used: str = ""
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    usage_known: bool = True
 
 
 class LLMProvider(ABC):
@@ -123,7 +124,7 @@ class OpenAICompatibleGateway(LLMProvider):
         model_id, api_key, base_url = self.resolve_model(
             model_preference, requires_vision=requires_vision
         )
-        client = AsyncOpenAI(api_key=api_key, base_url=base_url)
+        client = AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=120)
         kwargs: dict[str, Any] = {
             "model": model_id,
             "messages": messages,
@@ -132,7 +133,10 @@ class OpenAICompatibleGateway(LLMProvider):
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
 
-        resp = await client.chat.completions.create(**kwargs)
+        if self.settings.output_limit:
+            kwargs["max_completion_tokens" if model_id == "o3" else "max_tokens"] = self.settings.output_limit
+        async with client:
+            resp = await client.chat.completions.create(**kwargs)
         choice = resp.choices[0].message
         parsed_calls: list[LLMToolCall] = []
         if choice.tool_calls:
@@ -154,6 +158,7 @@ class OpenAICompatibleGateway(LLMProvider):
             content=choice.content or "",
             tool_calls=parsed_calls,
             model_used=model_id,
+            usage_known=usage is not None,
             prompt_tokens=usage.prompt_tokens if usage else 0,
             completion_tokens=usage.completion_tokens if usage else 0,
         )

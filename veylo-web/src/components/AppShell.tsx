@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   MessageSquare,
   Image as ImageIcon,
@@ -9,11 +9,14 @@ import {
   Sun,
   Moon,
   SlidersHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   AlertCircle,
 } from 'lucide-react';
 import { useVeyloStore } from '../store/useVeyloStore';
 import type { WorkspaceTab } from '../types/veylo';
+import { ConversationHistory } from '../features/chat/ConversationHistory';
 import { BrandMark } from './BrandMark';
 
 const DESKTOP_NAV_ITEMS: {
@@ -22,11 +25,11 @@ const DESKTOP_NAV_ITEMS: {
   icon: React.FC<{ className?: string }>;
 }[] = [
   { id: 'chat', label: '对话', icon: MessageSquare },
-  { id: 'image-studio', label: '图片', icon: ImageIcon },
-  { id: 'video-studio', label: '视频', icon: Film },
-  { id: 'space', label: '资料', icon: FolderKanban },
-  { id: 'automations', label: '定时', icon: Clock },
-  { id: 'mcp', label: '扩展', icon: Blocks },
+  { id: 'image-studio', label: '图片工作台', icon: ImageIcon },
+  { id: 'video-studio', label: '视频工作台', icon: Film },
+  { id: 'space', label: '资料空间', icon: FolderKanban },
+  { id: 'automations', label: '定时任务', icon: Clock },
+  { id: 'mcp', label: '工具扩展', icon: Blocks },
 ];
 
 const MOBILE_NAV_ITEMS: {
@@ -53,9 +56,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     clearError,
   } = useVeyloStore();
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-  }, [theme]);
+  const [collapsed, setCollapsed] = useState(false);
+  const collapseLabel = collapsed ? '展开侧边栏' : '收起侧边栏';
+  const themeLabel = theme === 'light' ? '切换深色模式' : '切换浅色模式';
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -64,70 +67,54 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, [toastMessage, clearToast]);
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)] md:flex-row">
-      {/* 桌面端固定窄导航栏（历史会话仅出现在主对话区） */}
-      <aside
-        aria-label="主导航"
-        className="hidden w-[76px] shrink-0 flex-col items-center border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] py-4 md:flex"
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('chat')}
-          className="mb-6 flex flex-col items-center gap-1 rounded-xl p-1.5 transition hover:opacity-85"
-          title="Veylo 首页"
-          aria-label="Veylo 首页"
-        >
-          <BrandMark size="md" />
-        </button>
-
-        <nav className="flex w-full flex-1 flex-col items-center gap-1.5 px-2">
-          {DESKTOP_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-medium transition ${
-                  active
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-                }`}
-                title={item.label}
-              >
-                <Icon className="h-5 w-5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="mt-auto flex w-full flex-col items-center gap-1.5 border-t border-[var(--border-subtle)] px-2 pt-3">
+    <div className="workspace">
+      <aside aria-label="主导航" className="sidebar" data-collapsed={collapsed}>
+        <div className="sidebar-brand">
+          <button type="button" onClick={() => setActiveTab('chat')} aria-label="Veylo 首页">
+            <BrandMark />
+            <span>Veylo</span>
+          </button>
           <button
             type="button"
-            onClick={() => setActiveTab('settings')}
-            aria-current={activeTab === 'settings' ? 'page' : undefined}
-            className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-medium transition ${
-              activeTab === 'settings'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-            }`}
-            title="设置、记忆与积分"
+            aria-label={collapseLabel}
+            title={collapseLabel}
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(!collapsed)}
           >
-            <SlidersHorizontal className="h-5 w-5" />
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+        </div>
+        <div className="sidebar-body">
+          <nav>
+            {DESKTOP_NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                aria-label={label}
+                aria-current={activeTab === id ? 'page' : undefined}
+                onClick={() => setActiveTab(id)}
+              >
+                <Icon className="nav-icon" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+          {activeTab === 'chat' && !collapsed && <ConversationHistory />}
+        </div>
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            title="设置、记忆与积分"
+            aria-label="设置"
+            aria-current={activeTab === 'settings' ? 'page' : undefined}
+            onClick={() => setActiveTab('settings')}
+          >
+            <SlidersHorizontal size={18} />
             <span>设置</span>
           </button>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            title={theme === 'light' ? '切换深色模式' : '切换浅色模式'}
-            aria-label={theme === 'light' ? '切换深色模式' : '切换浅色模式'}
-          >
-            {theme === 'light' ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+          <button type="button" onClick={toggleTheme} title={themeLabel} aria-label={themeLabel}>
+            {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
           </button>
         </div>
       </aside>
@@ -178,7 +165,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* 移动端底部导航栏 */}
       <nav
         aria-label="移动端导航"
-        className="flex h-16 shrink-0 items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 md:hidden"
+        className="mobile-nav"
       >
         {MOBILE_NAV_ITEMS.map((item) => {
           const Icon = item.icon;

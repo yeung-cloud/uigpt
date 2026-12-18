@@ -1,11 +1,14 @@
-from io import BytesIO
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from functools import partial
+from io import BytesIO
+from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
+
+from veylo.core.sandbox import isolated
 
 MAX_IMAGE_BYTES = 25 * 1024 * 1024  # 25 MiB
 MAX_IMAGE_PIXELS = 25_000_000  # 25 MP
@@ -61,6 +64,7 @@ def validate_video_mp4_bytes(
     max_bytes: int = MAX_VIDEO_BYTES,
     max_pixels: int = MAX_VIDEO_PIXELS,
     timeout_sec: int = 10,
+    sandbox: bool = False,
 ) -> None:
     """Decode-validate MP4 video bytes using local ffmpeg/ffprobe with strict protocol, thread, and time limits.
 
@@ -78,13 +82,14 @@ def validate_video_mp4_bytes(
         raise ValueError("媒体解码校验引擎 ffmpeg 不可用，拒绝归档与扣费")
 
     with tempfile.TemporaryDirectory(prefix="veylo_video_val_") as tmp_dir:
+        execute = partial(isolated, tmp_dir) if sandbox else subprocess.run
         in_path = Path(tmp_dir) / "input.mp4"
         in_path.write_bytes(raw)
 
         ffprobe = shutil.which("ffprobe")
         if ffprobe:
             try:
-                probe = subprocess.run(
+                probe = execute(
                     [
                         ffprobe,
                         "-v",
@@ -127,7 +132,7 @@ def validate_video_mp4_bytes(
                 raise ValueError(f"视频分辨率无效或超出限制: {width}x{height}")
 
         try:
-            decode = subprocess.run(
+            decode = execute(
                 [
                     ffmpeg,
                     "-nostdin",
